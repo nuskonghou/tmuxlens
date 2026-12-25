@@ -6,7 +6,7 @@
 
 TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自然语言与 Codex、Claude Code 协作，在同一窗口管理多台服务器上的项目、任务和文件。
 
-通过图形界面管理会话、监控计算资源和双向传输文件。需要执行命令或处理交互提示时，可随时切换到终端。
+在同一窗口监控集群算力、切换会话和双向传输文件。即使远程终端只显示纯文本，也能在本地阅读视图中查看排版后的 Agent 回复。
 
 ## 集群计算资源监控
 
@@ -23,7 +23,7 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 
 ![多台服务器上的 Codex 和 Claude Code 会话，示例数据](docs/workspace.zh-CN.png)
 
-- **自然语言交互**　与 Agent 讨论方案、安排任务并审阅结果。阅读视图支持 Markdown 表格、数学公式和可展开的命令日志。
+- **Agent 回复渲染**　阅读视图在本地渲染 Markdown 表格和数学公式，支持代码语法高亮。可展开命令日志核对执行过程，也可随时切回原始终端。
 - **本地与服务器双向文件传输**　拖放上传文件、粘贴截图、下载实验结果。支持直接预览远程代码、文档和图像。
 - **实验跟踪与项目维护**　断开连接后，远程 Agent 仍可按你的指令跟踪实验进度、检查日志并执行回归测试。
 
@@ -117,3 +117,8 @@ ssh -o BatchMode=yes my-server "python3 --version"
 发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\build.ps1` 会把程序放在源码目录。运行 `.\release.ps1 -Version 0.1.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
 
 Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.1.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
+  <img src="docs/TmuxLens.gif" alt="围着橙色围巾的 TmuxLens 像素头像发出能量波，击碎代表繁琐操作的词块。">
+</picture>

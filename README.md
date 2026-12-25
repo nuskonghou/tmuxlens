@@ -6,7 +6,7 @@ English · [简体中文](README.zh-CN.md)
 
 TmuxLens is a lightweight desktop app for remote development and research. Work with Codex and Claude Code in natural language and manage projects across servers in a single window.
 
-Manage sessions, monitor cluster resources, and transfer files in both directions. Switch to the terminal whenever a command or prompt needs your attention.
+Monitor cluster resources, switch sessions, and transfer files in both directions. Even when the remote terminal shows plain text, you can read formatted agent replies on your desktop.
 
 ## Cluster resource monitoring
 
@@ -23,7 +23,7 @@ Manage projects in tabs without memorizing tmux commands or shortcuts.
 
 ![Remote Codex and Claude Code sessions in tabs. Sample data.](docs/workspace.png)
 
-- **Natural language interaction.** Discuss changes, assign tasks, and review results with your agents. Read Markdown tables, formulas, and expandable command logs.
+- **Formatted agent replies.** The reading view renders Markdown tables and math locally, with syntax highlighting for code. Expand command logs to inspect a run or switch back to the original terminal at any time.
 - **Two-way file transfers.** Drag files into a conversation, paste screenshots, and download results. Preview remote code, documents, and images in place.
 - **Experiment tracking and maintenance.** After you disconnect, remote agents can continue monitoring runs, checking logs, and running the tests you requested.
 
@@ -115,3 +115,8 @@ Run these commands from the repository root on Windows x64. The source includes 
 The release build writes `dist\TmuxLens.exe`. Running `.\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\release.ps1 -Version 0.1.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
 
 The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.1.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
+  <img src="docs/TmuxLens.gif" alt="The TmuxLens mascot clears away terminal clutter with a burst of light.">
+</picture>
