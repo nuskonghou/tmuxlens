@@ -1,9 +1,12 @@
 param([switch]$CheckPython)
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
-$binary = Join-Path $PSScriptRoot 'dist\PaneDesk.exe'
+$binary = Join-Path $PSScriptRoot 'dist\TmuxLens.exe'
 if (-not (Test-Path -LiteralPath $binary -PathType Leaf)) {
     throw 'Run .\build.ps1 -Release before testing.'
+}
+if ([Diagnostics.FileVersionInfo]::GetVersionInfo($binary).ProductName -cne 'TmuxLens') {
+    throw 'The executable must identify itself as TmuxLens in Windows.'
 }
 
 . (Join-Path $PSScriptRoot 'assets.ps1')

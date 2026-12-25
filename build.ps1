@@ -7,7 +7,7 @@ if (-not (Test-Path -LiteralPath $compiler -PathType Leaf)) {
 }
 $wv = Join-Path $PSScriptRoot 'wv\lib\net462'
 $loader=Join-Path $PSScriptRoot 'wv\runtimes\win-x64\native\WebView2Loader.dll'
-$target = 'PaneDesk.exe'
+$target = 'TmuxLens.exe'
 if ($Release) {
   $dist = [IO.Directory]::CreateDirectory((Join-Path $PSScriptRoot 'dist'))
   $target = Join-Path $dist.FullName $target

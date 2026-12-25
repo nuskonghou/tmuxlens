@@ -3,8 +3,8 @@
 // Commands, transcripts, job names and paths never enter this lookup.
 const I18n=(()=>{
   const english={
-    "连接远程工作区": "Connect to a workspace",
-    "使用本机 SSH 配置，打开 tmux 会话和 Slurm 看板。": "Use your SSH config to open tmux sessions and view Slurm resources.",
+    "连接远程服务器": "Connect to a server",
+    "和 Agent 讨论方案、安排实验，随时查看任务进度和 GPU 分配。": "Plan runs with your agents, track jobs, and check GPU allocations.",
     "ssh my-server 或 ssh user@host": "ssh my-server or ssh user@host",
     "SSH 命令": "SSH command",
     "连接": "Connect",

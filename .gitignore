@@ -1,6 +1,6 @@
 # Root build outputs. The dist directories in deps are runtime dependencies.
 /dist/
-/PaneDesk.exe
+/*.exe
 /licenses.txt
 /*.zip
 *.pdb

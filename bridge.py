@@ -33,7 +33,7 @@ output_lock = threading.Lock()
 
 def tr(zh, en):
     """Localize UI messages only. Leave command output and task signals intact."""
-    return en if globals().get('PANEDESK_EN') else zh
+    return en if globals().get('TMUXLENS_EN') else zh
 
 def emit(obj):
     with output_lock:
@@ -203,7 +203,7 @@ def add_shell(q):
         if p['id'] not in sources: raise ValueError(tr('窗格已经移动，请刷新后重试。','The pane moved. Refresh and try again.'))
         pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],'bash').strip()
     else:
-        name='desk-'+uuid.uuid4().hex[:6]
+        name='tmuxlens-'+uuid.uuid4().hex[:6]
         pid=run('new-session','-d','-s',name,'-c',HOME,'-x','110','-y','30','-P','-F','#{pane_id}','bash').strip()
     created=parse_pane(run('display-message','-p','-t',pid,FORMAT).rstrip('\n'))
     if not created:raise ValueError(tr('终端启动失败，请刷新会话列表。','Could not start the terminal. Refresh the session list.'))
@@ -231,7 +231,7 @@ def send_text(q):
     if not text or len(text.encode('utf8'))>500000: raise ValueError(tr('消息为空或超过 500 KB。','The message is empty or exceeds 500 KB.'))
     if re.search(r'[\x00-\x08\x0b-\x1f\x7f]',text):
         raise ValueError(tr('消息含终端控制字符，请清除后再发送。','Remove terminal control characters before sending.'))
-    name = 'panedesk-' + uuid.uuid4().hex
+    name = 'tmuxlens-' + uuid.uuid4().hex
     try:
         run('load-buffer','-b',name,'-',data=text.encode('utf8'))
         check(q,True)
@@ -344,7 +344,7 @@ def transfer(q):
         if not name or name in ('.','..') or os.path.basename(name)!=name or any(ord(c)<32 for c in name):
             raise ValueError(tr('文件名无效','Invalid file name.'))
         if k in uploads: raise ValueError(tr('正在上传此文件','This file is already uploading.'))
-        temp = tempfile.NamedTemporaryFile(dir=directory,prefix='.panedesk-',delete=False)
+        temp = tempfile.NamedTemporaryFile(dir=directory,prefix='.tmuxlens-',delete=False)
         uploads[k] = dict(f=temp, tmp=temp.name, dest=os.path.join(directory,name), size=int(q['size']))
         return True
     if op=='write':

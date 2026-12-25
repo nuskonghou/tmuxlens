@@ -16,17 +16,27 @@ using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-[assembly: AssemblyTitle("PaneDesk")]
-[assembly: AssemblyProduct("PaneDesk")]
-[assembly: AssemblyDescription("SSH and tmux workspace for Windows x64")]
+[assembly: AssemblyTitle(App.ProductName)]
+[assembly: AssemblyProduct(App.ProductName)]
+[assembly: AssemblyDescription("Workspace for remote coding agents and GPU jobs")]
 [assembly: AssemblyVersion("0.1.0.0")]
 [assembly: AssemblyFileVersion("0.1.0.0")]
 
 static class App {
+    public const string ProductName = "TmuxLens";
     // The home page sets the language before requesting profiles or connecting.
     public static volatile bool English;
     public static string Tr(string zh, string en) { return English ? en : zh; }
-    public static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "PaneDesk");
+    public static readonly string Root = DataRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+    static string DataRoot(string local) {
+        // Reuse a pre-rename installation in place, including its WebView2 profile.
+        // Never copy a live browser database or overwrite a newer profile.
+        string current = Path.Combine(local, ProductName);
+        string legacy = Path.Combine(local, "PaneDesk");
+        if (!Directory.Exists(current) && (File.Exists(Path.Combine(legacy, "connections.json")) ||
+            Directory.Exists(Path.Combine(legacy, "Browser", "EBWebView")))) return legacy;
+        return current;
+    }
     public static byte[] Bytes(string key) {
         using (Stream s = Assembly.GetExecutingAssembly().GetManifestResourceStream(key))
         using (MemoryStream b = new MemoryStream()) { s.CopyTo(b); return b.ToArray(); }
@@ -56,7 +66,7 @@ static class App {
                 } finally { if (File.Exists(temp)) File.Delete(temp); }
             }
             Run(runtime);
-        } catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, "PaneDesk · 启动失败 / Startup failed"); }
+        } catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, ProductName+" · 启动失败 / Startup failed"); }
     }
     [MethodImpl(MethodImplOptions.NoInlining)] static void Run(string runtime) {
         CoreWebView2Environment.SetLoaderDllFolderPath(runtime);
@@ -99,7 +109,7 @@ sealed class Connection : IDisposable {
         }
         proc.BeginErrorReadLine();
         // Only send a fixed language flag in the in-memory bridge, never shell arguments.
-        byte[] bridge = App.English ? Encoding.UTF8.GetBytes("PANEDESK_EN=True\n"+App.Asset("bridge.py")) : App.Bytes("bridge.py");
+        byte[] bridge = App.English ? Encoding.UTF8.GetBytes("TMUXLENS_EN=True\n"+App.Asset("bridge.py")) : App.Bytes("bridge.py");
         queue.Add(Convert.ToBase64String(bridge));
         Task.Factory.StartNew(delegate {
             try {
@@ -140,6 +150,7 @@ sealed class Connection : IDisposable {
 }
 
 sealed class Desk : Form {
+    // Keep the embedded page origin stable for localStorage (language, recent panes, stars).
     const string Page = "https://panedesk.invalid/";
     readonly WebView2 browser = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer{MaxJsonLength=16000000};
@@ -148,7 +159,7 @@ sealed class Desk : Form {
     string destination, partial, downloadKey;
     long expectedBytes;
     public Desk() {
-        Text="PaneDesk";
+        Text=App.ProductName;
         Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor=Color.FromArgb(247,249,249);
         StartPosition=FormStartPosition.CenterScreen;
@@ -203,7 +214,7 @@ sealed class Desk : Form {
                 else a.Response=environment.CreateWebResourceResponse(null,404,"Not Found","");
             };
             web.Navigate(Page);
-        } catch(Exception e) { MessageBox.Show(e.ToString(),"PaneDesk · 无法加载窗口 / Could not load window"); Close(); }
+        } catch(Exception e) { MessageBox.Show(e.ToString(),App.ProductName+" · 无法加载窗口 / Could not load window"); Close(); }
     }
     void Post(object data) { if(!IsDisposed && browser.CoreWebView2!=null) browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(data)); }
     void UI(Action work) { if(IsHandleCreated && !IsDisposed) try { BeginInvoke(work); } catch(InvalidOperationException) {} }
@@ -303,7 +314,7 @@ sealed class Desk : Form {
         using (var dialog=new SaveFileDialog {FileName=name, Title=App.Tr("保存远端文件","Save remote file"),OverwritePrompt=true, AddExtension=false}) {
             if (dialog.ShowDialog(this)!=DialogResult.OK) return false;
             destination=dialog.FileName;
-            string temp=Path.Combine(Path.GetDirectoryName(destination),".panedesk-"+Guid.NewGuid().ToString("N")+".part");
+            string temp=Path.Combine(Path.GetDirectoryName(destination),".tmuxlens-"+Guid.NewGuid().ToString("N")+".part");
             output=new FileStream(temp,FileMode.CreateNew,FileAccess.Write,FileShare.None);
             partial=temp;
             expectedBytes=length;
@@ -328,7 +339,7 @@ sealed class Desk : Form {
                     break;
                 case "badge":
                     int total=Convert.ToInt32(msg["count"]);
-                    Text=total>0?"PaneDesk · "+total+App.Tr(" 项已报告完成",total==1?" task reported complete":" tasks reported complete"):"PaneDesk";
+                    Text=total>0?App.ProductName+" · "+total+App.Tr(" 项已报告完成",total==1?" task reported complete":" tasks reported complete"):App.ProductName;
                     break;
                 case "profiles":result=new List<KeyValuePair<string,string>>(Profiles());break;
                 case "saveProfile":SaveProfile(host,(string)msg["command"],Convert.ToBoolean(msg["replace"]));break;
@@ -359,7 +370,7 @@ sealed class Desk : Form {
                     break;
                 case "abort": if(downloadKey==(string)msg["key"]) CancelSave();break;
                 case "about":
-                    using(var licenseWindow=new Form {Text=App.Tr("PaneDesk · 组件许可","PaneDesk · Third-party licenses"),Width=760,Height=600,StartPosition=FormStartPosition.CenterParent}) {
+                    using(var licenseWindow=new Form {Text=App.ProductName+" · "+App.Tr("组件许可","Third-party licenses"),Width=760,Height=600,StartPosition=FormStartPosition.CenterParent}) {
                         var licenses=new TextBox {Dock=DockStyle.Fill, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical};
                         licenses.Text=(App.Asset("licenses.txt")+"\n\nMicrosoft WebView2\n"+App.Asset("LICENSE.txt")+"\n"+App.Asset("NOTICE.txt")).Replace("\r","").Replace("\n","\r\n");
                         licenseWindow.Controls.Add(licenses);

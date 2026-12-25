@@ -338,7 +338,7 @@ function drawTabs(){
     b.draggable=true;
     b.ondragstart=e=>{
       draggedTab=tab;lastClick=null;
-      e.dataTransfer.setData('application/x-panedesk-tab','move');e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('application/x-tmuxlens-tab','move');e.dataTransfer.effectAllowed='move';
     };
     b.ondragend=dropClear;
     wrap.ondragover=e=>{

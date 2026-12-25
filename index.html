@@ -1,19 +1,19 @@
 <!doctype html><html lang="zh-CN"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'">
-<title>PaneDesk</title>
+<title>TmuxLens</title>
 <link rel="stylesheet" href="xterm.css"><link rel="stylesheet" href="katex.css">
 <link rel="stylesheet" href="highlight.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="workspace.css"></head><body>
 <section id="start">
   <div class="landing">
-    <div class="brand"><span class="logo"></span>PaneDesk
+    <div class="brand"><span class="logo"></span>TmuxLens
       <div id="language" role="group" aria-label="语言 / Language">
         <button type="button" lang="zh-CN" data-locale="zh">中文</button>
         <button type="button" lang="en" data-locale="en">English</button>
       </div>
     </div>
-    <h1>连接远程工作区</h1>
-    <p>使用本机 SSH 配置，打开 tmux 会话和 Slurm 看板。</p>
+    <h1>连接远程服务器</h1>
+    <p>和 Agent 讨论方案、安排实验，随时查看任务进度和 GPU 分配。</p>
     <form id="quickHost"><span data-i="terminal"></span><input id="quickCommand" required spellcheck="false" autocomplete="off" placeholder="ssh my-server 或 ssh user@host" aria-label="SSH 命令"><button class="primary">连接 <span data-i="arrow"></span></button></form>
     <div class="savedRow"><b>我的服务器</b><button id="manageHosts">管理服务器</button></div>
     <div id="hostCards" class="hostCards scroll"></div>
@@ -23,7 +23,7 @@
 </section>
 <div id="shell" hidden>
   <aside id="sidebar">
-    <div class="brand"><span class="logo"></span>PaneDesk<button class="icon" data-i="exit" id="disconnect" title="断开当前服务器"></button></div>
+    <div class="brand"><span class="logo"></span>TmuxLens<button class="icon" data-i="exit" id="disconnect" title="断开当前服务器"></button></div>
     <div class="hostLine"><div class="clusterBar" id="hosts"></div><button id="hostTools" data-i="plus" class="icon" title="添加或管理 SSH 连接"></button></div>
     <button id="overview" hidden><span data-i="chart"></span><b>集群看板</b><span id="quickJobs"></span></button>
     <button id="manageSessions" title="管理会话、窗口和窗格"><span data-i="terminal"></span>tmux 会话<span class="spacer"></span><span data-i="more"></span></button>

@@ -12,7 +12,7 @@ Set-Location -LiteralPath $PSScriptRoot
 Add-Type -AssemblyName System.IO.Compression
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $dist = Join-Path $PSScriptRoot 'dist'
-$filename = 'PaneDesk-v' + ($Version -replace '^v','') + '-win-x64.zip'
+$filename = 'TmuxLens-v' + ($Version -replace '^v','') + '-win-x64.zip'
 $archive = Join-Path $dist $filename
 
 # Only these files go into the portable download, even in a working tree with local data.
@@ -23,7 +23,7 @@ $stream = [IO.File]::Create($archive)
 try {
     $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
-        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $dist 'PaneDesk.exe'), 'PaneDesk.exe')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $dist 'TmuxLens.exe'), 'TmuxLens.exe')
         $notice = $zip.CreateEntry('THIRD-PARTY-NOTICES.txt')
         $writer = [IO.StreamWriter]::new($notice.Open(), [Text.UTF8Encoding]::new($false))
         try { $writer.WriteLine(($notices -join [Environment]::NewLine)) }
