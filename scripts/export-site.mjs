@@ -22,7 +22,7 @@ let html = read('index.html')
   .replace("script-src 'self'", "script-src 'unsafe-inline'");
 
 if (pkg) {
-  html = html.replace(/href="[^"]+" id="download"/, 'download href="./release/' + pkg + '" id="download"');
+  html = html.replace(/href="[^"]+" id="download"/, 'href="./release/' + pkg + '" id="download"');
 }
 mkdirSync(out, { recursive: true });
 writeFileSync(new URL('TmuxLens.html', out), html);

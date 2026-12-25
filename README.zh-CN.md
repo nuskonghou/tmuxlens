@@ -1,6 +1,6 @@
 # <img src="docs/assets/tmuxlens.png" alt="" width="40" height="40"> <img src="docs/assets/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
-[English](README.md) · 简体中文 · [产品导览](docs/README.md#简体中文) · [开始使用](#开始使用)
+[English](README.md) · 简体中文 · [官网](https://nuskonghou.github.io/tmuxlens/) · [下载 Windows x64 预览版](https://github.com/nuskonghou/tmuxlens/releases/download/v0.2.0/TmuxLens-v0.2.0-win-x64.zip) · [产品导览](docs/README.md#简体中文) · [开始使用](#开始使用)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
