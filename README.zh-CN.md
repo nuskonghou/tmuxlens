@@ -45,27 +45,32 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 
 **Windows x64 预览版** · macOS 版即将推出
 
-从仓库的 **Releases** 下载 `TmuxLens-v0.1.0-win-x64.zip`，解压运行 `TmuxLens.exe`。当前预览版未签名，也可以[从源码构建](#构建与测试)。
+从仓库的 **Releases** 下载 `TmuxLens-v0.2.0-win-x64.zip`，解压运行 `TmuxLens.exe`，不用安装。平时能用 SSH 登录服务器，就能直接用 TmuxLens。
 
-1. **连接服务器。** 选择已保存的连接，或输入 SSH 命令，如 `ssh my-server`。首页可选择中文或 English。
-2. **检测运行环境。** 连接后自动检测 tmux。如需安装，支持的服务器会显示安装命令，经确认后执行。也可跳过安装，直接使用文件传输和 Slurm 看板。
+当前预览版未签名，Windows 首次运行时可能提示「已保护你的电脑」。确认文件来自本仓库的 Releases 后，点「更多信息」→「仍要运行」。也可以[从源码构建](#构建与测试)。
+
+1. **连接服务器。** 填写平时登录用的 SSH 命令，如 `ssh -p 2222 user@host`。需要密码、验证码或确认指纹时会弹窗询问。首页可选择中文或 English。
+2. **准备 tmux。** 服务器上没有 tmux 时会先征求同意，再自动安装。普通账号也能装，不需要 sudo。也可跳过，直接使用文件传输和 Slurm 看板。
 3. **管理会话。** 从侧栏打开已有会话，或点击 **+** 选择工作目录和启动程序。
 
 <details>
-<summary>连接要求与首次检查</summary>
+<summary>运行要求与连接说明</summary>
 
-本机需要 Windows x64、.NET Framework 4.8、Microsoft Edge WebView2 Runtime 和 OpenSSH。远程 Linux 主机需提供 `python3`，远程会话需要 `tmux`。建议使用 Python 3.9+ 和 tmux 3.2+。要使用编程 Agent，请先在远端安装并登录相应工具。
+| | 需要 | 缺少时 |
+| --- | --- | --- |
+| 本机 | Windows x64、.NET Framework 4.8 | Windows 11 和 Windows 10 1903 起自带 |
+| 本机 | OpenSSH 客户端 | 新版 Windows 通常自带，也可使用 Git for Windows 里的 SSH |
+| 本机 | Microsoft Edge WebView2 Runtime | Windows 11 自带。缺少时启动会询问，确认后从微软官网安装 |
+| 服务器 | Linux、Python 3.6+ | 多数发行版自带。缺少时显示安装命令 |
+| 服务器 | tmux，仅会话功能需要 | 征求同意后自动安装 |
 
-在 PowerShell 里把 `my-server` 换成你的 SSH 别名。首次登录时核对主机指纹并配置好密钥或 ssh-agent。退出后运行第二条命令，检查能否免交互连接。
+不用在服务器上安装 TmuxLens，也不需要其他依赖。要使用编程 Agent，请先在服务器上安装并登录相应工具。
 
-```powershell
-ssh my-server
-ssh -o BatchMode=yes my-server "python3 --version"
-```
+**自动安装 tmux 时**，普通账号会使用 [tmux 官方静态版](https://github.com/tmux/tmux-builds)，由你的电脑下载约 1.2 MB，校验后放到服务器的 `~/.local/bin/tmux`，服务器不用联网，删除这个文件即可卸载。root 账号使用系统软件源，失败时可改用官方静态版。支持 x86_64 和 ARM64，其他架构请自行安装。
 
-**缺少 tmux 时**，程序会在支持 apt-get、dnf、yum、zypper 或 apk 的环境里显示目标主机和安装命令。只有点击「确认安装」才会安装 tmux 及依赖。需要 root 或允许免交互执行该命令的 sudo 权限，程序不会收集管理员密码。没有权限时请联系管理员，或在服务器上自行安装 tmux，再点「重新检测」。程序也会查找 `~/.local/bin/tmux`。
+**连不上时**会弹窗显示 SSH 的原始提示。请先在终端里确认同一条命令能登录。密码不会写入磁盘，程序打开期间留在内存里供断线重连，断开或关闭后清除。
 
-支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`。其他选项可以写在 `%USERPROFILE%\.ssh\config`。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
+支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`，也支持 `%USERPROFILE%\.ssh\config` 里的别名和其他选项。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
 
 ![连接服务器](docs/start.zh-CN.png)
 
@@ -76,7 +81,7 @@ ssh -o BatchMode=yes my-server "python3 --version"
 | 快捷键 | 操作 |
 | --- | --- |
 | Ctrl+T | 新建 tmux 会话，选择目录和启动程序 |
-| Ctrl+D | 在当前 tmux 会话中另开一个 Bash 窗口 |
+| Ctrl+D | 在当前 tmux 会话中另开一个终端窗口 |
 | Ctrl+W | 关闭本地标签，保留远端窗格 |
 | Ctrl+Tab | 切换标签 |
 | Ctrl+Shift+P | 查找已打开的标签 |
@@ -114,9 +119,9 @@ ssh -o BatchMode=yes my-server "python3 --version"
 .\test.ps1
 ```
 
-发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\build.ps1` 会把程序放在源码目录。运行 `.\release.ps1 -Version 0.1.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
+发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\build.ps1` 会把程序放在源码目录。运行 `.\release.ps1 -Version 0.2.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
 
-Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.1.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
+Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.2.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">

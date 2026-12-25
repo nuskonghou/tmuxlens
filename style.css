@@ -207,7 +207,12 @@ header{height:61px;padding-left:22px}
 #blank .blankActions{display:flex;gap:10px;align-items:center;margin-top:8px}
 #blank .outline{margin:0}
 #blank p{max-width:470px}
-#netError{overflow-wrap:anywhere}
+#netError{overflow-wrap:anywhere;max-height:180px;flex:none}
+#login,#failure{width:min(470px,92vw)}
+#login p,#failure p{font-size:13px;margin-bottom:12px}
+#login p:empty{display:none}
+#login pre,#failure pre{max-height:260px;overflow:auto;margin:0 0 14px;padding:11px 13px;border-radius:9px;background:#f2f6f4;font:12.5px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text}
+#loginError{color:#a0392d}
 #tmuxSetup{flex:none;max-height:45%;padding:14px 22px;background:#f2f8f5;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
 #tmuxSetup.standalone{flex:1;max-height:none;display:flex;flex-direction:column;align-items:center;justify-content:safe center;background:white;text-align:center}
 #tmuxSetup p{margin-top:5px;max-width:710px}

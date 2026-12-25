@@ -14,7 +14,7 @@
     </div>
     <h1>连接远程服务器</h1>
     <p>使用 SSH 命令或已保存的连接，打开远程会话与集群看板。</p>
-    <form id="quickHost"><span data-i="terminal"></span><input id="quickCommand" required spellcheck="false" autocomplete="off" placeholder="ssh my-server 或 ssh user@host" aria-label="SSH 命令"><button class="primary">连接 <span data-i="arrow"></span></button></form>
+    <form id="quickHost"><span data-i="terminal"></span><input id="quickCommand" required spellcheck="false" autocomplete="off" placeholder="ssh user@host 或 ssh -p 2222 root@host" aria-label="SSH 命令"><button class="primary">连接 <span data-i="arrow"></span></button></form>
     <div class="savedRow"><b>我的服务器</b><button id="manageHosts">管理服务器</button></div>
     <div id="hostCards" class="hostCards scroll"></div>
     <button class="outline" id="both" hidden></button>
@@ -47,7 +47,7 @@
       <div id="modes" hidden><button id="read" class="on">阅读</button><button id="raw">终端</button></div>
       <button id="showFiles" title="显示或收起远程文件"><span data-i="folder"></span>文件</button>
     </header>
-    <div id="netError" hidden></div>
+    <div id="netError" role="alert" hidden></div>
     <section id="tmuxSetup" class="scroll" hidden></section>
     <section id="cluster" class="scroll" hidden></section>
     <div id="blank"><div class="heroIcon" data-i="terminal"></div><h2 id="blankTitle"></h2><p id="blankText"></p>
@@ -106,7 +106,7 @@
 <dialog id="shortcuts" aria-labelledby="shortcutHeading">
   <div class="fileTitle"><b id="shortcutHeading">常用快捷键</b><span class="spacer"></span><button class="icon" id="closeKeys" data-i="x" title="关闭"></button></div>
   <div class="keyRow">新建 tmux 会话 <kbd>Ctrl + T</kbd></div>
-  <div class="keyRow">在当前会话新开 Bash <kbd>Ctrl + D</kbd></div>
+  <div class="keyRow">在当前会话新开终端 <kbd>Ctrl + D</kbd></div>
   <div class="keyRow">关闭标签，保留远端会话 <kbd>Ctrl + W</kbd></div>
   <div class="keyRow">下一个标签，在看板返回最近终端 <kbd>Ctrl + Tab</kbd></div>
   <div class="keyRow">上一个标签 <kbd>Ctrl + Shift + Tab</kbd></div>
@@ -137,13 +137,21 @@
   <form id="connectionForm">
     <label>SSH 命令<input id="command" spellcheck="false" required autocomplete="off" placeholder="ssh -p 2222 user@server"></label>
     <label>显示名称<input id="alias" spellcheck="false" maxlength="28" placeholder="留空时使用主机名"></label>
-    <p class="note">使用本机 OpenSSH，支持别名、-p、-l、-J、-i。请先在本机确认主机指纹并配置免交互登录。只在本机保存名称和命令。</p>
+    <p class="note">填写你平时登录用的 SSH 命令，也支持本机 SSH config 里的别名和 -p、-l、-J、-i。需要密码或验证码时会弹窗询问。只在本机保存名称和命令。</p>
     <div id="profileError" role="alert"></div>
     <div class="controls"><button class="outline" type="button" id="resetHost">清空</button><button class="primary" id="saveHost">保存并连接</button></div>
   </form>
+</dialog>
+<dialog id="login" aria-labelledby="loginTitle"><form id="loginForm"><div class="fileTitle"><b id="loginTitle"></b><span class="spacer"></span><button type="button" class="icon" id="loginClose" data-i="x" title="取消"></button></div>
+  <p id="loginText"></p><pre id="loginDetail" hidden></pre>
+  <label id="loginField"><span id="loginLabel"></span><input id="loginInput" type="password" autocomplete="off" spellcheck="false" maxlength="1024"></label>
+  <p id="loginError" role="alert"></p><button class="primary" id="loginSubmit" type="submit"></button>
+</form></dialog>
+<dialog id="failure" aria-labelledby="failureTitle"><div class="fileTitle"><b id="failureTitle"></b><span class="spacer"></span><button type="button" class="icon" id="failureClose" data-i="x" title="关闭"></button></div>
+  <p id="failureText"></p><pre id="failureDetail"></pre><button class="primary" id="failureRetry"></button>
 </dialog>
 <dialog id="tmuxTools"></dialog><dialog id="resourceDetail"></dialog>
 <script src="locale.js"></script>
 <script src="marked.js"></script><script src="purify.js"></script><script src="highlight.js"></script>
 <script src="katex.js"></script><script src="xterm.js"></script><script src="unicode.js"></script>
-<script src="reading.js"></script><script src="terminal.js"></script><script src="app.js"></script><script src="navigation.js"></script><script src="tasks.js"></script><script src="preview.js"></script><script src="cluster.js"></script><script src="workspace.js"></script></body></html>
+<script src="reading.js"></script><script src="terminal.js"></script><script src="app.js"></script><script src="navigation.js"></script><script src="tasks.js"></script><script src="preview.js"></script><script src="cluster.js"></script><script src="workspace.js"></script><script src="connect.js"></script></body></html>

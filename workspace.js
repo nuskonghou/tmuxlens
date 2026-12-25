@@ -30,7 +30,7 @@ const Hosts=(()=>{
       b.onclick=()=>showServer(s);
       $('hosts').append(b);
     }
-    if(!list().length)$('hostCards').append(el('p','emptyHost',tr('还没有保存的服务器。在上方输入 SSH 命令即可添加。','Enter an SSH command above to add your first server.')));
+    if(!list().length)$('hostCards').append(el('p','emptyHost',tr('还没有保存的服务器。把平时登录用的 SSH 命令粘贴到上方即可。','Paste the SSH command you normally sign in with above to add your first server.')));
     $('both').hidden=list().length<2;
     const names=list().map(s=>s.name).join(tr(' 和 ',' and '));
     const label=list().length===2
@@ -89,7 +89,11 @@ const Hosts=(()=>{
   async function save(command,name){
     const duplicate=list().find(s=>s.command===command&&s!==editing);
     if(duplicate){box.close();showServer(duplicate);return}
-    name=name||infer(command);
+    if(!name){
+      // Retyping a command with another user or port should not ask for a name.
+      const base=infer(command);name=base;
+      for(let n=2;base&&Object.hasOwn(servers,name);n++)name=base.slice(0,28-String(n).length-1)+'-'+n;
+    }
     if(!editing&&Object.hasOwn(servers,name))throw Error(tr('名称已存在，请另填显示名称。','This name is taken. Use a different display name.'));
     await local('saveProfile',{cluster:name,command,replace:!!editing});
     const s=editing||install(name,command);
@@ -178,7 +182,7 @@ const TmuxUI=(()=>{
     const options=el('div','starTools');
     options.append(textButton(pinned(s,p.session)?tr('★ 取消收藏','★ Unpin'):tr('☆ 收藏会话','☆ Pin session'),()=>{star(s,p.session,!pinned(s,p.session));open(p)},'outline'),
       textButton(tr('打开窗格','Open pane'),()=>{box.close();openTab(s,p)},'outline'),
-      textButton(tr('新开 Bash','New Bash'),async()=>{
+      textButton(tr('新开终端','New terminal'),async()=>{
         box.close();openTab(s,p);await newShell();
       },'primary'));
     box.append(options);
@@ -196,7 +200,7 @@ const TmuxUI=(()=>{
     if(end){
       form.append(el('p','danger',tr('会停止目标内的程序，也可能影响共享窗口的其他连接。请输入会话名「','Programs in the target will stop. Other connections sharing the window may be affected. Type “')+p.session+tr('」确认。','” to confirm.')));
       field.placeholder=tr('完整会话名','Exact session name');
-    }else if(split)form.append(el('p','note',tr('在当前目录新开 Bash，并改变远程窗口分屏布局。已有程序会继续运行。','Open Bash here and split the remote window. Existing programs will keep running.')));
+    }else if(split)form.append(el('p','note',tr('在当前目录新开终端，并改变远程窗口分屏布局。已有程序会继续运行。','Open a terminal here and split the remote window. Existing programs will keep running.')));
     else{
       field.value=kind==='session-name'?p.session:p.windowName||'';
       field.maxLength=60;field.placeholder=tr('新名称','New name');

@@ -16,19 +16,21 @@ foreach ($file in $webAssets.Values) {
         if ($LASTEXITCODE) { throw "Invalid JavaScript in $file" }
     }
 }
-& node --test tests/reader.test.js tests/locale.test.js
+& node --test tests/reader.test.js tests/locale.test.js tests/connect.test.js
 if ($LASTEXITCODE) { throw 'Interface tests failed.' }
 if ($CheckPython) {
     & python -c "import pathlib; compile(pathlib.Path('bridge.py').read_bytes(), 'bridge.py', 'exec')"
     if ($LASTEXITCODE) { throw 'Invalid Python in bridge.py.' }
     & python -B tests/test_setup.py
     if ($LASTEXITCODE) { throw 'Remote setup tests failed.' }
+    & python -B tests/test_compat.py
+    if ($LASTEXITCODE) { throw 'Server compatibility tests failed.' }
 }
 
 # Verify the shipped resources against the checkout without starting a UI or SSH session.
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary))
 foreach ($file in @(
-    'index.html', 'bridge.py', 'wv\LICENSE.txt', 'wv\NOTICE.txt',
+    'index.html', 'bridge.py', 'remote.sh', 'wv\LICENSE.txt', 'wv\NOTICE.txt',
     'wv\lib\net462\Microsoft.Web.WebView2.Core.dll',
     'wv\lib\net462\Microsoft.Web.WebView2.WinForms.dll',
     'wv\runtimes\win-x64\native\WebView2Loader.dll'

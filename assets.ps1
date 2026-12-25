@@ -3,6 +3,7 @@ $webAssets = [ordered]@{
     'locale.js'='locale.js'
     'app.js'='app.js'
     'workspace.js'='workspace.js'
+    'connect.js'='connect.js'
     'cluster.js'='cluster.js'
     'workspace.css'='workspace.css'
     'navigation.js'='navigation.js'

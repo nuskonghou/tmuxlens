@@ -50,7 +50,7 @@ let serial=0,active=null,toastHandle,transfer=null,listingRevision=0,creationSer
 function newServer(name,command){
   return {name,command,online:false,connecting:false,home:'',machine:'',panes:[],error:'',timer:null,retry:null,
     attempts:0,epoch:0,refreshing:false,filter:'all',search:'',opened:new Set(),collapsed:new Set(),searchClosed:new Set(),
-    lastTab:null,folder:'',parent:'',showHidden:false,adding:false,older:false,clockDelta:0};
+    lastTab:null,seen:false,folder:'',parent:'',showHidden:false,adding:false,older:false,clockDelta:0};
 }
 const servers=Object.create(null);
 let current=newServer('','');
@@ -86,6 +86,7 @@ function invalidate(s){
   if(current===s)FilePreview.close();
   clearTimeout(s.timer);clearTimeout(s.retry);s.retry=null;
   s.online=false;s.connecting=false;s.refreshing=false;s.epoch++;
+  Login.drop(s);
   if(transfer?.server===s)transfer.cancelled=true;
   if(ConsolePane.active()?.server===s)ConsolePane.stop();
   for(const [id,item] of pending){
@@ -99,24 +100,31 @@ function invalidate(s){
 function connect(s,auto=false){
   if(s.connecting||s.online)return;
   invalidate(s);s.connecting=true;s.error='';if(!auto)s.attempts=0;
+  // Reconnect in the background only with known answers. Never pop up a sign-in unasked.
+  web.postMessage({type:'connect',cluster:s.name,command:s.command,quiet:auto&&s.seen});
+  watchConnection(s);
+  renderServer();
+}
+function watchConnection(s){
   const version=s.epoch;
-  web.postMessage({type:'connect',cluster:s.name,command:s.command});
+  clearTimeout(s.timer);
   s.timer=setTimeout(()=>{
     if(version!==s.epoch||!s.connecting)return;
     web.postMessage({type:'disconnect',cluster:s.name});
     offline(s,tr('等待连接超时，请检查网络、SSH 登录凭据和远程主机。','Connection timed out. Check the network, SSH credentials and remote host.'));
   },65000);
-  renderServer();
 }
-function offline(s,message){
-  const transient=/timed out|waiting for.*banner|connection (?:closed|reset)|broken pipe|连接超时/i.test(message);
-  const retry=(s.online||s.attempts>0||transient)&&!/permission denied|host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|expiredtoken/i.test(message);
+function offline(s,message,python=''){
+  // Only a dropped connection comes back by itself. A new one that fails says so at once.
+  const first=!s.online&&!s.attempts;
+  const retry=!first&&!/permission denied|host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|expiredtoken|需要重新登录|sign in again/i.test(message);
   invalidate(s);s.error=message;
   if(retry&&s.attempts<3){
     s.attempts++;
     s.retry=setTimeout(()=>connect(s,true),3000*s.attempts);
   }
   renderServer();
+  if(first)Failure.open(s,python);
 }
 function disconnect(){
   const s=current;
@@ -133,9 +141,20 @@ function disconnect(){
 web.addEventListener('message',({data:packet})=>{
   const s=typeof packet.source==='string'?servers[packet.source]:null,m=packet.response||packet;
   if(packet.lost&&s){if(s.connecting||s.online)offline(s,packet.lost);return}
+  if(packet.ask&&s){
+    if(!s.connecting)return;
+    clearTimeout(s.timer);Login.open(s,packet.ask);return;
+  }
+  if(m.ready===false&&s){
+    if(!s.connecting)return;
+    web.postMessage({type:'disconnect',cluster:s.name});
+    offline(s,tr('服务器上没有 Python 3.6 或更高版本。','The server has no Python 3.6 or later.'),
+      pythonCommand(m.manager,m.root)||tr('请联系管理员安装 python3。','Ask your administrator to install python3.'));
+    return;
+  }
   if(m.ready&&s){
     if(!s.connecting)return;
-    clearTimeout(s.timer);s.online=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
+    clearTimeout(s.timer);s.online=s.seen=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
     s.folder=s.home;s.parent=s.home;
     s.tmux=m.tmux!==false;s.slurm=!!m.slurm;
     s.setup={offer:m.setup,busy:false,skipped:false,message:''};
@@ -143,6 +162,7 @@ web.addEventListener('message',({data:packet})=>{
     syncPanes(s,m.panes);
     if(current===s)activate(active,s);else renderServer();
     if(s.slurm)Cluster.load(s);
+    if(m.notice)notify(s.name+' · tmux · '+m.notice,8000);
     return;
   }
   if(m.task&&s){Tasks.receive(s,m.task);return}
@@ -176,8 +196,7 @@ function renderServer(){
   $('relink').hidden=s.online||s.connecting;
   $('sidebar').classList.toggle('offline',!s.online);
   $('new').disabled=$('showFiles').disabled=$('refresh').disabled=!s.online;
-  const warning=s.error;
-  $('netError').hidden=!warning;$('netError').textContent=warning+(s.retry?tr(' · 稍后自动重连',' · Retrying shortly'):'');
+  $('netError').hidden=!s.error;$('netError').textContent=s.error+(s.retry?tr(' · 稍后自动重连',' · Retrying shortly'):'');
   $('addTab').disabled=$('new').disabled=!s.online||s.adding||!s.tmux;
   $('manageSessions').disabled=!s.online||!s.tmux;
   $('addTab').title=$('new').title=tr('在 ','New tmux session on ')+s.name+tr(' 新建 tmux 会话 · Ctrl+T',' · Ctrl+T');
@@ -187,8 +206,8 @@ function renderServer(){
   $('findToggle').hidden=!$('blank').hidden||!!active?.raw;
   if(!$('blank').hidden){
     $('blankTitle').textContent=s.connecting?tr('正在连接 ','Connecting to ')+s.name:!s.online?s.name+tr(' 已断开',' disconnected'):active?.missing?tr('原窗格已结束或计算节点已变化','The pane ended or the host changed'):tr('打开 ','Open ')+s.name+tr(' 的终端',' terminal');
-    $('blankText').textContent=s.connecting?tr('可以先切到其他标签，连接会在后台继续。','You can switch tabs while the connection opens.'):!s.online?tr('连接成功后可以继续使用已打开的标签。','Reconnect to resume your open tabs.'):active?.missing?tr('请在左侧选择其他窗格，或关闭此标签。','Choose another pane on the left or close this tab.'):tr('点左侧已有窗格打开标签，或新开一个 Bash。','Select a pane on the left or start a Bash window.');
-    $('make').textContent=s.online?(s.adding?tr('正在新建 Bash…','Starting Bash…'):tr('新开 Bash','New Bash')):s.connecting?tr('取消连接','Cancel connection'):tr('重新连接','Reconnect');
+    $('blankText').textContent=s.connecting?tr('可以先切到其他标签，连接会在后台继续。','You can switch tabs while the connection opens.'):!s.online?tr('连接成功后可以继续使用已打开的标签。','Reconnect to resume your open tabs.'):active?.missing?tr('请在左侧选择其他窗格，或关闭此标签。','Choose another pane on the left or close this tab.'):tr('点左侧已有窗格打开标签，或新开一个终端。','Select a pane on the left or start a new terminal.');
+    $('make').textContent=s.online?(s.adding?tr('正在新建终端…','Starting a terminal…'):tr('新开终端','New terminal')):s.connecting?tr('取消连接','Cancel connection'):tr('重新连接','Reconnect');
     $('make').disabled=s.adding||s.online&&!s.tmux;$('createEmpty').hidden=!s.online||!s.tmux;
   }
   if(!s.online||active?.missing){
@@ -221,11 +240,13 @@ function paintSetup(s){
   box.append(el('b','',target+tr(' 上未找到 tmux',' needs tmux')));
   const actions=el('div','setupActions');
   if(offer){
-    box.append(el('p','',tr('tmux 让会话在断开连接后继续运行。确认后会在这台服务器上安装 tmux 和所需依赖，需要管理员权限。','tmux keeps sessions running after you disconnect. Confirm to install tmux and its dependencies on this server. Requires admin privileges.')));
-    box.append(el('code','',offer.command));
+    box.append(el('p','',tr('tmux 让会话在断开连接后继续运行。','tmux keeps sessions running after you disconnect. ')+(offer.download
+      ?tr('确认后会从 tmux 官方 GitHub 下载约 1.2 MB 的程序，放到你在这台服务器上的 ~/.local/bin。不需要管理员权限，也不装其他依赖。','Confirm to download the official 1.2 MB build from GitHub into your ~/.local/bin on this server. It needs no administrator rights and no other packages.')
+      :tr('确认后会在这台服务器上运行下面的命令。','Confirm to run this command on the server.'))));
+    box.append(el('code','',offer.command||'github.com/tmux/tmux-builds · '+offer.download.split('/').pop()));
     actions.append(textButton(tr('确认安装','Confirm installation'),()=>checkSetup(s,true),'primary'));
   }else if(!state.message){
-    box.append(el('p','',tr('暂时无法自动安装。可请管理员安装 tmux，或自行安装到 ~/.local/bin，再点「重新检测」。','Automatic installation is unavailable. Ask your administrator to install tmux or install it in ~/.local/bin, then check again.')));
+    box.append(el('p','',tr('这台服务器暂不支持自动安装。请自行安装 tmux 或联系管理员，再点「重新检测」。','Automatic installation is unavailable on this server. Install tmux yourself or ask your administrator, then check again.')));
   }
   if(state.message)box.append(el('p','error',state.message));
   actions.append(textButton(tr('重新检测','Check again'),()=>checkSetup(s,false),'outline'),
@@ -238,6 +259,14 @@ async function checkSetup(s,install){
   const msg=install?{op:'tmux-install',confirmed:true,ticket:state.offer.ticket}:{op:'tmux-check'};
   state.busy=install?'install':'check';state.message='';state.skipped=false;paintSetup(s);
   try{
+    if(install&&state.offer.download){
+      try{msg.data=await request({type:'fetchTmux',file:state.offer.download},null,180000)}
+      catch(e){
+        if(epoch===s.epoch)state.message=tr('这台电脑没能从 GitHub 下载 tmux，请检查网络后重试：','This PC could not download tmux from GitHub. Check the network and try again: ')+errorMessage(e);
+        return;
+      }
+      if(epoch!==s.epoch)return;
+    }
     const result=await request({type:'call',cluster:s.name,...msg},s,install?210000:20000);
     if(epoch!==s.epoch)return;
     s.tmux=result.tmux;state.offer=result.setup;state.message=result.message;

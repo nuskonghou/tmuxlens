@@ -1,6 +1,7 @@
 """Ephemeral bridge: loaded from the app over the existing SSH connection."""
 import base64
 import hashlib
+import io
 import json
 import os
 import platform
@@ -10,12 +11,14 @@ import signal
 import stat
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 import uuid
 
-TMUX = ['tmux', '-L', 'default']
+# Without -u, tmux replaces the tabs between fields on servers that lack a UTF-8 locale.
+TMUX = ['tmux', '-u', '-L', 'default']
 FIELDS = ['pid', 'pane_id', 'pane_pid', 'session_name', 'window_index', 'pane_index',
           'pane_current_command', 'session_attached', 'window_active', 'pane_active',
           'pane_dead', 'pane_in_mode', 'pane_tty', 'session_id', 'pane_current_path']
@@ -46,6 +49,23 @@ def run(*args, data=None):
     if result.returncode:
         raise RuntimeError(result.stderr.decode('utf8','replace').strip()[:400] or tr('tmux 操作失败','The tmux command failed.'))
     return result.stdout.decode('utf8','replace')
+
+def user_shell():
+    name = os.environ.get('SHELL') or 'sh'
+    return name if os.path.basename(name) in ('bash','zsh','fish') else shutil.which('bash') or 'sh'
+
+def login_which(name):
+    """Look where an interactive login would. nvm, conda and modules often set PATH in .bashrc."""
+    try:
+        found = subprocess.run([user_shell(),'-lic','command -v '+name],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                               stderr=subprocess.DEVNULL,timeout=8,start_new_session=True)
+    except (OSError,subprocess.TimeoutExpired):
+        return ''
+    lines = found.stdout.decode('utf8','replace').split('\n') if found.returncode==0 else []
+    return next((s.strip() for s in reversed(lines) if s.strip()),'')
+
+# Minimal systems such as Alpine have no bash.
+SHELL = 'bash' if shutil.which('bash') else 'sh'
 
 def agent(command, tty):
     name = command.lower()
@@ -88,7 +108,7 @@ def panes():
     try:
         lines = run('list-panes','-a','-F',LIST_FORMAT).splitlines()
     except RuntimeError as e:
-        if any(s in str(e) for s in ('no server running','no sessions','No such file or directory')):
+        if any(s in str(e) for s in ('no server running','no sessions','No such file or directory','Connection refused')):
             return []
         raise
     result = []
@@ -183,6 +203,21 @@ def stop_view():
         observer.stop()
         observer=None
 
+HEX_KEYS = True
+
+def send_bytes(pane, data):
+    global HEX_KEYS
+    if HEX_KEYS:
+        try:
+            run('send-keys','-t',pane,'-H',*(format(b,'02x') for b in data))
+            return
+        except RuntimeError as e:
+            # tmux before 3.0 rejects -H and prints its usage without sending anything.
+            if not re.search(r'usage:|(?:unknown|invalid|illegal) option',str(e)): raise
+            HEX_KEYS = False
+    name = 'tmuxlens-'+uuid.uuid4().hex
+    run('load-buffer','-b',name,'-',';','paste-buffer','-d','-r','-b',name,'-t',pane,data=data)
+
 def terminal_input(q):
     p=check(q)
     if p['mode']: raise ValueError(tr('请先退出 tmux 复制模式。','Exit tmux copy mode first.'))
@@ -190,10 +225,16 @@ def terminal_input(q):
     if not 0<len(data)<=65536: raise ValueError(tr('每次粘贴请控制在 64 KB 以内。','Paste up to 64 KB at a time.'))
     # Keys are literal UTF-8 bytes, including terminal escape sequences.
     for i in range(0,len(data),4096):
-        run('send-keys','-t',p['id'],'-H',*(format(b,'02x') for b in data[i:i+4096]))
+        send_bytes(p['id'],data[i:i+4096])
     if observer and observer.request['token']==q['token']:
         observer.wake.set()
     return True
+
+def new_session(*args):
+    # The official static build starts panes with TERM=screen and 8 colors. Keep any other choice.
+    own=TMUX[0]==os.path.join(HOME,'.local','bin','tmux')
+    colors=('if-shell','-F','#{==:#{default-terminal},screen}','set -g default-terminal screen-256color',';') if own else ()
+    return run(*colors,'new-session','-d','-P','-F','#{pane_id}',*args).strip()
 
 def add_shell(q):
     if q.get('pane'):
@@ -202,10 +243,10 @@ def add_shell(q):
         if not re.fullmatch(r'\$\d+',sid): raise ValueError(tr('会话标识已失效。','This session ID is no longer valid.'))
         sources=run('list-panes','-s','-t',sid,'-F','#{pane_id}').splitlines()
         if p['id'] not in sources: raise ValueError(tr('窗格已经移动，请刷新后重试。','The pane moved. Refresh and try again.'))
-        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],'bash').strip()
+        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],SHELL).strip()
     else:
         name='tmuxlens-'+uuid.uuid4().hex[:6]
-        pid=run('new-session','-d','-s',name,'-c',HOME,'-x','110','-y','30','-P','-F','#{pane_id}','bash').strip()
+        pid=new_session('-s',name,'-c',HOME,'-x','110','-y','30',SHELL)
     created=parse_pane(run('display-message','-p','-t',pid,FORMAT).rstrip('\n'))
     if not created:raise ValueError(tr('终端启动失败，请刷新会话列表。','Could not start the terminal. Refresh the session list.'))
     created.pop('tty')
@@ -326,6 +367,23 @@ def listing(q):
     result.sort(key=lambda r:(not r[1], r[0].lower()))
     return dict(path=path,parent=os.path.dirname(path),items=result,truncated=truncated)
 
+def publish(temp, target):
+    """Move an upload into place without replacing an existing file."""
+    try:
+        os.link(temp,target)
+        return
+    except FileExistsError:
+        raise
+    except OSError:
+        pass
+    # Some network, FUSE and shared file systems have no hard links.
+    os.close(os.open(target,os.O_CREAT|os.O_EXCL|os.O_WRONLY,0o600))
+    try:
+        os.replace(temp,target)
+    except OSError:
+        os.unlink(target)
+        raise
+
 def cancel(k):
     state = uploads.pop(k,None)
     if state:
@@ -363,7 +421,7 @@ def transfer(q):
         stem,ext = os.path.splitext(state['dest'])
         for i in range(10000):
             target = state['dest'] if i==0 else '%s_%d%s'%(stem,i,ext)
-            try: os.link(state['tmp'],target)
+            try: publish(state['tmp'],target)
             except FileExistsError: continue
             cancel(k)
             return target
@@ -592,7 +650,8 @@ class PaneMonitor:
 monitor=PaneMonitor()
 
 
-# Installation is opt-in per SSH connection. No package manager or sudo runs on discovery.
+# Installation is opt-in per SSH connection. Nothing runs or changes on discovery, and sudo is never used:
+# root gets the system package, everyone else one official static binary in ~/.local/bin.
 SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
 PACKAGES = (
     ('apt-get', ('-y', '--no-remove', '--no-install-recommends', 'install', 'tmux')),
@@ -600,63 +659,103 @@ PACKAGES = (
     ('yum', ('-y', 'install', 'tmux')),
     ('zypper', ('--non-interactive', 'install', 'tmux')),
     ('apk', ('add', 'tmux')),
+    ('pacman', ('-S', '--noconfirm', '--needed', 'tmux')),
 )
+TMUX_BUILD = 'v3.8a/tmux-3.8a-linux-%s.tar.gz'
+TMUX_BUILDS = {   # From github.com/tmux/tmux-builds. Update the version and both checksums together.
+    'x86_64': ('x86_64', '246a351ab97115f5ed73b76e34cf483e7fdfbee36ba0b1d2ccac6b3210b59c20'),
+    'aarch64': ('arm64', '8ded7724c932105d36caa6a3ba841f9dd4f31ae825c4c5e1edce8fd9a30ecca2'),
+}
 SETUP_GATE = threading.Lock()
 setup_offer = None
 
-def find_tmux():
-    binary = shutil.which('tmux') or shutil.which('tmux',path=os.path.join(HOME,'.local','bin')+':/usr/local/bin:'+SYSTEM_PATH)
+def find_tmux(login=False):
+    binary = shutil.which('tmux') or shutil.which('tmux',path=os.path.join(HOME,'.local','bin')+':/usr/local/bin:/opt/homebrew/bin:'+SYSTEM_PATH)
+    if not binary and login:
+        binary = shutil.which(login_which('tmux') or 'tmux')
     if binary:
         TMUX[0] = binary
     return bool(binary)
 
-HAS_TMUX=find_tmux()
+HAS_TMUX=find_tmux(login=True)
 
 def package_command():
     # Only absolute system paths and fixed arguments, never a client-supplied command.
+    if os.geteuid(): return None
     for name,args in PACKAGES:
         program=shutil.which(name,path=SYSTEM_PATH)
-        if not program: continue
-        if os.geteuid()==0: return [program,*args]
-        sudo=shutil.which('sudo',path=SYSTEM_PATH)
-        return [sudo,'-n','--',program,*args] if sudo else None
+        if program: return [program,*args]
     return None
 
-def offer_install():
+def offer_install(package=True):
     global setup_offer
-    args=package_command()
-    setup_offer=dict(ticket=uuid.uuid4().hex,command=' '.join(args)) if args else None
+    args=package_command() if package else None
+    build=TMUX_BUILDS.get(platform.machine()) if platform.system()=='Linux' else None
+    setup_offer=None
+    if args or build:
+        setup_offer=dict(ticket=uuid.uuid4().hex,command=' '.join(args or ()),download='' if args else TMUX_BUILD%build[0])
     return setup_offer
+
+def install_package(args):
+    # Only the UI wait expires. Never kill a package manager mid-transaction.
+    def step(command):
+        return subprocess.run(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
+                              cwd='/',env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',LC_ALL='C'))
+    p=step(args)
+    if p.returncode and args[0].endswith('/apt-get') and re.search(rb'unable to locate|no installation candidate|(?:unable|failed) to fetch',p.stderr,re.I):
+        # Fresh cloud images ship without a package index.
+        step([args[0],'update'])
+        p=step(args)
+    return p
+
+def install_build(data):
+    """Unpack the official tmux, sent by the desktop app, after checking it byte for byte."""
+    raw=base64.b64decode(data)
+    if hashlib.sha256(raw).hexdigest()!=TMUX_BUILDS[platform.machine()][1]:
+        raise ValueError(tr('下载的 tmux 校验不符，没有安装。','The downloaded tmux failed its checksum and was not installed.'))
+    with tarfile.open(fileobj=io.BytesIO(raw)) as archive:
+        program=archive.extractfile('tmux').read()
+    folder=os.path.join(HOME,'.local','bin')
+    os.makedirs(folder,exist_ok=True)
+    handle,temp=tempfile.mkstemp(prefix='.tmux-',dir=folder)
+    try:
+        with os.fdopen(handle,'wb') as f: f.write(program)
+        os.chmod(temp,0o755)
+        subprocess.run([temp,'-V'],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=10,check=True)
+        os.replace(temp,os.path.join(folder,'tmux'))
+    finally:
+        if os.path.exists(temp): os.unlink(temp)
 
 def setup_tmux(q):
     global HAS_TMUX,setup_offer
     failure=''
+    package=True
     if q['op']=='tmux-install':
-        if not setup_offer or q.get('confirmed') is not True or q.get('ticket')!=setup_offer['ticket']:
+        offer=setup_offer
+        if not offer or q.get('confirmed') is not True or q.get('ticket')!=offer['ticket']:
             raise ValueError(tr('请重新检测后确认安装。','Check again and confirm the installation.'))
-        shown=setup_offer['command']
         setup_offer=None
         if not find_tmux():
-            args=package_command()
-            if not args or ' '.join(args)!=shown:
-                failure=tr('安装方式有变化，请重新确认。','The install command changed. Review it before confirming.')
-            else:
-                try:
-                    # Only the UI wait expires. Never kill a package manager mid-transaction.
-                    p=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
-                                     cwd='/',env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',LC_ALL='C'))
-                    if p.returncode:
-                        if b'sudo:' in p.stderr or b'permission denied' in p.stderr.lower():
-                            failure=tr('无法免交互安装。请在 SSH 终端手动安装，或联系管理员。','Non-interactive installation was denied. Install from an SSH terminal or ask an administrator.')
-                        else:
-                            failure=tr('安装失败，请检查软件源和包管理器是否可用，或联系管理员。','Installation failed. Check the package repositories and package manager or ask an administrator.')
-                except OSError:
-                    failure=tr('无法启动安装程序，请联系管理员。','Could not start the installer. Contact your administrator.')
+            try:
+                if offer['download']:
+                    install_build(q['data'])
+                else:
+                    args=package_command()
+                    if not args or ' '.join(args)!=offer['command']:
+                        failure=tr('安装方式有变化，请重新确认。','The install command changed. Review it before confirming.')
+                    elif install_package(args).returncode:
+                        package=False
+                        failure=tr('系统软件源没有装成功。','The system package manager could not install tmux.')
+            except ValueError as error:
+                failure=str(error)
+            except (OSError,subprocess.SubprocessError):
+                package=False
+                failure=tr('没有装成功，请自行安装 tmux 或联系管理员。','Installation failed. Install tmux yourself or ask an administrator.')
     HAS_TMUX=find_tmux()
     if HAS_TMUX:
         setup_offer=None
         return dict(tmux=True,panes=panes())
-    return dict(tmux=False,setup=offer_install(),message=failure or tr(
+    return dict(tmux=False,setup=offer_install(package),message=failure or tr(
         '仍未找到 tmux。请确认远端已安装，或联系管理员。','tmux is still missing. Check the server installation or ask your administrator.'))
 
 def schedule_setup(q):
@@ -847,7 +946,7 @@ def manage(q):
         if not re.fullmatch(r'[\w-]{1,60}',name):raise ValueError(tr('名称仅支持汉字、字母、数字、下划线和短横线。','Use 1–60 letters, digits, underscores or hyphens.'))
         run('rename-session' if action=='session-name' else 'rename-window','-t',sid if action=='session-name' else wid,name)
     elif action in ('horizontal','vertical'):
-        return run('split-window','-d','-h' if action=='horizontal' else '-v','-P','-F','#{pane_id}','-t',p['id'],'-c',p['path'],'bash').strip()
+        return run('split-window','-d','-h' if action=='horizontal' else '-v','-P','-F','#{pane_id}','-t',p['id'],'-c',p['path'],SHELL).strip()
     elif action in ('end-session','end-window','end-pane'):
         if q.get('confirm')!=q['session']:raise ValueError(tr('请输入完整会话名。','Enter the full session name.'))
         if action=='end-window' and len({x.split('\t')[-1] for x in found})<2:raise ValueError(tr('这是最后一个窗口，请从会话菜单结束整个会话。','This is the last window. Use the session menu to end the entire session.'))
@@ -899,20 +998,26 @@ def rpc(q):
         if not os.path.isdir(cwd): raise ValueError(tr('工作目录不存在','The working directory does not exist.'))
         if launch!='bash':
             program=shutil.which(launch) or shutil.which(launch,path=os.path.join(HOME,'.local','bin'))
-            if not program: raise ValueError(tr('当前 SSH 环境找不到 '+launch+'，请新建 Shell 后在里面启动。',launch+' was not found in the SSH environment. Start a shell and launch it there.'))
-        args=['new-session','-d','-s',name,'-c',cwd,'-x','150','-y','42','-P','-F','#{pane_id}']
+            startup=[program] if program else [user_shell(),'-lic',launch]
+            if not program and not login_which(launch):
+                raise ValueError(tr('这台服务器上还没有安装 '+launch+'。请先新建 Shell，在里面安装并登录。',launch+' is not installed on this server. Start a shell, then install it and sign in there.'))
+        args=['-s',name,'-c',cwd,'-x','150','-y','42']
         if launch!='bash':
             import shlex
-            args.append('exec '+shlex.quote(program))
-        return run(*args).strip()
+            args.append('exec '+' '.join(shlex.quote(word) for word in startup))
+        return new_session(*args)
     return transfer(q)
 
 def shutdown(*args):
     raise SystemExit()
 
 def serve():
-    emit(dict(ready=True, host=MACHINE, home=HOME, panes=panes(), sampledAt=int(time.time()),tmux=HAS_TMUX,
-              setup=None if HAS_TMUX else offer_install(),slurm=HAS_SLURM))
+    # A tmux problem must not take down file access and the cluster dashboard.
+    notice=''
+    try: current=panes()
+    except Exception as error: current,notice=[],str(error)[:300]
+    emit(dict(ready=True, host=MACHINE, home=HOME, panes=current, sampledAt=int(time.time()),tmux=HAS_TMUX,
+              setup=None if HAS_TMUX else offer_install(),slurm=HAS_SLURM,notice=notice))
     for line in sys.stdin.buffer:
         q = {}
         try:

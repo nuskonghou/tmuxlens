@@ -21,7 +21,7 @@ foreach ($library in 'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.W
 }
 . (Join-Path $PSScriptRoot 'assets.ps1')
 $opts += $resourceArgs
-foreach ($asset in 'bridge.py','index.html','wv\LICENSE.txt','wv\NOTICE.txt',$loader) {
+foreach ($asset in 'bridge.py','remote.sh','index.html','wv\LICENSE.txt','wv\NOTICE.txt',$loader) {
   $opts+="/resource:$asset,$([IO.Path]::GetFileName($asset))"
 }
 & $compiler @opts $source

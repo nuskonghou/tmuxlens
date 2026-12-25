@@ -4,9 +4,13 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Drawing;
 using System.IO;
+using System.IO.Pipes;
+using System.Net;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -19,16 +23,18 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle(App.ProductName)]
 [assembly: AssemblyProduct(App.ProductName)]
 [assembly: AssemblyDescription("Workspace for remote coding agents and GPU jobs")]
-[assembly: AssemblyVersion("0.1.0.0")]
-[assembly: AssemblyFileVersion("0.1.0.0")]
+[assembly: AssemblyVersion("0.2.0.0")]
+[assembly: AssemblyFileVersion("0.2.0.0")]
 
 static class App {
     public const string ProductName = "TmuxLens";
     // The home page sets the language before requesting profiles or connecting.
-    public static volatile bool English;
+    public static volatile bool English = System.Globalization.CultureInfo.CurrentUICulture.TwoLetterISOLanguageName != "zh";
     public static string Tr(string zh, string en) { return English ? en : zh; }
     public static readonly string Root = DataRoot(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
     static string DataRoot(string local) {
+        string custom = Environment.GetEnvironmentVariable("TMUXLENS_DATA");
+        if (!String.IsNullOrEmpty(custom)) return Path.GetFullPath(custom);
         // Reuse a pre-rename installation in place, including its WebView2 profile.
         // Never copy a live browser database or overwrite a newer profile.
         string current = Path.Combine(local, ProductName);
@@ -43,7 +49,9 @@ static class App {
     }
     public static string Asset(string key) { return Encoding.UTF8.GetString(Bytes(key)); }
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr context);
-    [STAThread] static void Main() {
+    [STAThread] static int Main(string[] args) {
+        string pipe = Environment.GetEnvironmentVariable(Connection.PipeVariable);
+        if (!String.IsNullOrEmpty(pipe) && args.Length > 0) return Askpass(pipe, String.Join(" ", args));
         try {
             try { SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch { }
             AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs e) {
@@ -66,7 +74,69 @@ static class App {
                 } finally { if (File.Exists(temp)) File.Delete(temp); }
             }
             Run(runtime);
-        } catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, ProductName+" · 启动失败 / Startup failed"); }
+            // A helper may need a moment to notice that its window is gone.
+            if (askInUse != null) askInUse.Dispose();
+            for (int i = 0; askFolder != null && i < 15 && !RemoveCopy(askFolder); i++) Thread.Sleep(100);
+            return 0;
+        } catch (Exception e) { MessageBox.Show(e.GetBaseException().Message, ProductName+" · 启动失败 / Startup failed"); return 1; }
+    }
+    static string askFolder;
+    static FileStream askInUse;
+    static bool RemoveCopy(string folder) {
+        try { File.Delete(Path.Combine(folder, "TmuxLens.exe")); Directory.Delete(folder); return true; }
+        catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; }
+    }
+    // A crash or a power cut leaves the copy behind. Only this user's own are removed, and
+    // another running window holds its copy open, so that one stays.
+    static void RemoveOldCopies(string parent, SecurityIdentifier me) {
+        try {
+            foreach (string old in Directory.GetDirectories(parent, "TmuxLens-*")) {
+                try {
+                    if (Regex.IsMatch(Path.GetFileName(old), "^TmuxLens-[0-9a-f]{32}$") &&
+                        Directory.GetCreationTimeUtc(old) < DateTime.UtcNow.AddMinutes(-1) &&
+                        me.Equals(Directory.GetAccessControl(old, AccessControlSections.Owner).GetOwner(typeof(SecurityIdentifier)))) RemoveCopy(old);
+                } catch (Exception) { }
+            }
+        } catch (Exception) { }
+    }
+    static bool Ascii(string path) { return !Regex.IsMatch(path, @"[^\x20-\x7e]"); }
+    // Windows OpenSSH cannot start a helper from a folder with Chinese or accented letters.
+    // Lend it a temporary copy that only this user can touch.
+    public static string AskProgram() {
+        string self = Application.ExecutablePath;
+        if (Ascii(self)) return self;
+        if (askFolder == null) {
+            string parent = Ascii(Root) ? Root : Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            string folder = Path.Combine(parent, "TmuxLens-" + Guid.NewGuid().ToString("N"));
+            string copy = Path.Combine(folder, "TmuxLens.exe");
+            SecurityIdentifier me = WindowsIdentity.GetCurrent().User;
+            RemoveOldCopies(parent, me);
+            var acl = new DirectorySecurity();
+            acl.SetAccessRuleProtection(true, false);
+            acl.AddAccessRule(new FileSystemAccessRule(me, FileSystemRights.FullControl,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+            Directory.CreateDirectory(folder, acl);
+            File.Copy(self, copy);
+            askInUse = new FileStream(copy, FileMode.Open, FileAccess.Read, FileShare.Read);
+            askFolder = folder;
+        }
+        return Path.Combine(askFolder, "TmuxLens.exe");
+    }
+    // ssh.exe starts this program again (SSH_ASKPASS) when it needs a password, a code or
+    // approval for a new host key. The main window answers through a private pipe.
+    static int Askpass(string pipe, string prompt) {
+        if (Environment.GetEnvironmentVariable("SSH_ASKPASS_PROMPT") == "none") return 0;
+        try {
+            using (var client = new NamedPipeClientStream(".", pipe, PipeDirection.InOut)) {
+                client.Connect(8000);
+                var writer = new BinaryWriter(client, Encoding.UTF8);
+                writer.Write(prompt);
+                writer.Flush();
+                byte[] answer = new UTF8Encoding(false).GetBytes(new BinaryReader(client, Encoding.UTF8).ReadString() + "\n");
+                using (Stream output = Console.OpenStandardOutput()) output.Write(answer, 0, answer.Length);
+                return 0;
+            }
+        } catch { return 1; }
     }
     [MethodImpl(MethodImplOptions.NoInlining)] static void Run(string runtime) {
         CoreWebView2Environment.SetLoaderDllFolderPath(runtime);
@@ -74,6 +144,45 @@ static class App {
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new Desk());
     }
+}
+
+// Uses whatever OpenSSH the PC already has: Windows, a separate install, or Git for Windows.
+static class OpenSsh {
+    static IEnumerable<string> Candidates() {
+        yield return Path.Combine(Environment.SystemDirectory,"OpenSSH","ssh.exe");
+        string programs=Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        yield return Path.Combine(programs,"OpenSSH","ssh.exe");
+        foreach(string hive in new[]{"HKEY_LOCAL_MACHINE","HKEY_CURRENT_USER"}) {
+            string git=Microsoft.Win32.Registry.GetValue(hive+@"\SOFTWARE\GitForWindows","InstallPath",null) as string;
+            if(!String.IsNullOrEmpty(git)) yield return Path.Combine(git,"usr","bin","ssh.exe");
+        }
+        yield return Path.Combine(programs,"Git","usr","bin","ssh.exe");
+    }
+    // SSH_ASKPASS_REQUIRE arrived in OpenSSH 8.4. Git's build carries no version and is newer.
+    static bool Modern(string path) {
+        var v=FileVersionInfo.GetVersionInfo(path);
+        return v.FileMajorPart==0 || v.FileMajorPart>8 || v.FileMajorPart==8 && v.FileMinorPart>=4;
+    }
+    public static string Find(out bool modern) {
+        string old=null;
+        foreach(string path in Candidates()) {
+            if(!File.Exists(path)) continue;
+            if(Modern(path)) { modern=true; return path; }
+            if(old==null) old=path;
+        }
+        modern=false;
+        return old;
+    }
+    // Join remote.sh into one argument that any login shell passes to sh unchanged.
+    public static string Bootstrap() {
+        var lines=new List<string>();
+        foreach(string line in App.Asset("remote.sh").Split('\n')) {
+            string s=line.Trim();
+            if(s.Length>0&&!s.StartsWith("#")) lines.Add(s);
+        }
+        return "sh -c '"+String.Join(" ",lines)+"'";
+    }
+    public static string Quote(string argument) { return "\""+argument.Replace("\"","\\\"")+"\""; }
 }
 
 // A separate job owns only the OpenSSH process tree created for this window.
@@ -87,15 +196,36 @@ sealed class Connection : IDisposable {
     readonly StringBuilder errors = new StringBuilder();
     IntPtr job;
     int closed;
-    public void Start(string destinationArgs, Action<string> receive, Action<string> ended) {
-        string ssh = Path.Combine(Environment.SystemDirectory,"OpenSSH","ssh.exe");
-        string args = "-T -C -o BatchMode=yes -o ConnectTimeout=45 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 "
-            + destinationArgs + " \"python3 -u -c 'import base64,sys;exec(base64.b64decode(sys.stdin.buffer.readline()))'\"";
+    public const string PipeVariable = "TMUXLENS_PIPE";
+    static int serial;
+    readonly ManualResetEvent stop = new ManualResetEvent(false);
+    readonly Dictionary<string,string> typed = new Dictionary<string,string>();
+    volatile TaskCompletionSource<string> reply;
+    volatile int question;
+    // Remembered answers live in this process only, so a dropped connection can come back by itself.
+    public void Start(string destinationArgs, bool quiet, Dictionary<string,string> remembered,
+                      Action<string> receive, Action<string> ended, Action<int,string,bool> ask) {
+        bool modern;
+        string ssh = OpenSsh.Find(out modern);
+        if (ssh == null) throw new FileNotFoundException(App.Tr("这台电脑没有 ssh 命令。请在 Windows「设置 › 系统 › 可选功能」里添加 OpenSSH 客户端，或安装 Git for Windows。",
+            "This PC has no ssh command. Add OpenSSH Client in Windows Settings › System › Optional features, or install Git for Windows."));
+        // Neutralize config entries meant for interactive logins or copied from Linux.
+        // No ConnectTimeout: with it, Windows OpenSSH gives up on a dead IPv6 address instead of trying IPv4.
+        string args = "-T -x -C -o BatchMode=" + (modern?"no":"yes") + " -o ServerAliveInterval=15 -o ServerAliveCountMax=3"
+            + " -o RemoteCommand=none -o ClearAllForwardings=yes -o ControlMaster=no -o ControlPath=none "
+            + destinationArgs + " " + OpenSsh.Quote(OpenSsh.Bootstrap());
         proc.StartInfo = new ProcessStartInfo(ssh,args) {
             UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
             RedirectStandardError=true, RedirectStandardOutput=true,
             StandardOutputEncoding=Encoding.UTF8, StandardErrorEncoding=Encoding.UTF8
         };
+        if (modern) {
+            string pipe = "TmuxLens-" + Guid.NewGuid().ToString("N");
+            proc.StartInfo.EnvironmentVariables["SSH_ASKPASS"] = App.AskProgram();
+            proc.StartInfo.EnvironmentVariables["SSH_ASKPASS_REQUIRE"] = "force";
+            proc.StartInfo.EnvironmentVariables[PipeVariable] = pipe;
+            Task.Factory.StartNew(delegate { Answer(pipe,quiet,remembered,ended,ask); },TaskCreationOptions.LongRunning);
+        }
         proc.ErrorDataReceived += delegate(object sender,DataReceivedEventArgs a) {
             if (a.Data != null) lock(errors) {
                 errors.AppendLine(a.Data);
@@ -124,22 +254,71 @@ sealed class Connection : IDisposable {
             try {
                 string line;
                 while (closed==0 && (line=proc.StandardOutput.ReadLine())!=null) {
+                    if (line.StartsWith("{\"ready\":true")) {
+                        lock(remembered) foreach (var pair in typed) remembered[pair.Key]=pair.Value;
+                        // A mistyped password must not be reported as the reason for a later disconnect.
+                        lock(errors) errors.Length=0;
+                    }
                     if (line.StartsWith("{\"ready\":") || line.StartsWith("{\"id\":")) receive(line);
                 }
                 if (closed==0) {
                     proc.WaitForExit(600);
                     string error;
                     lock(errors) error=errors.ToString().Trim();
+                    if (!modern && Regex.IsMatch(error,"permission denied|host key verification failed",RegexOptions.IgnoreCase))
+                        error += App.Tr("\n\n这台电脑的 OpenSSH 版本较旧，无法弹窗询问密码。请更新 Windows，或安装 Git for Windows。","\n\nThe OpenSSH client on this PC is too old to ask for a password in a window. Update Windows or install Git for Windows.");
                     ended(error.Length>0 ? error : App.Tr("SSH 连接已关闭。","The SSH connection closed."));
                 }
             } catch (Exception e) { if (closed==0) ended(e.Message); }
         },TaskCreationOptions.LongRunning);
+    }
+    void Answer(string pipe,bool quiet,Dictionary<string,string> remembered,Action<string> ended,Action<int,string,bool> ask) {
+        var seen = new HashSet<string>();
+        var access = new PipeSecurity();
+        access.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
+        try {
+            using (var server = new NamedPipeServerStream(pipe,PipeDirection.InOut,1,PipeTransmissionMode.Byte,PipeOptions.Asynchronous,4096,4096,access))
+            while (closed==0) {
+                var waiting = server.BeginWaitForConnection(null,null);
+                if (WaitHandle.WaitAny(new[]{waiting.AsyncWaitHandle,stop})!=0) return;
+                try {
+                    server.EndWaitForConnection(waiting);
+                    string prompt = new BinaryReader(server,Encoding.UTF8).ReadString(), answer = null;
+                    bool login = Regex.IsMatch(prompt,"password|密码",RegexOptions.IgnoreCase) && !Regex.IsMatch(prompt,"one-time|otp|code|token|passcode",RegexOptions.IgnoreCase);
+                    bool keep = login || Regex.IsMatch(prompt,"passphrase",RegexOptions.IgnoreCase);
+                    // The same question twice means that the previous answer was rejected.
+                    bool again = !seen.Add(prompt);
+                    lock (remembered) {
+                        if (again) remembered.Remove(prompt);
+                        else if (keep) remembered.TryGetValue(prompt,out answer);
+                    }
+                    if (answer==null) {
+                        if (quiet) { ended(App.Tr("需要重新登录，请点「重新连接」。","Sign in again to continue. Select Reconnect.")); return; }
+                        var next = new TaskCompletionSource<string>();
+                        reply = next;
+                        question = Interlocked.Increment(ref serial);
+                        ask(question,prompt,again);
+                        if (WaitHandle.WaitAny(new[]{((IAsyncResult)next.Task).AsyncWaitHandle,stop})!=0) return;
+                        answer = next.Task.Result;
+                    }
+                    if (keep) typed[prompt] = answer;
+                    new BinaryWriter(server,Encoding.UTF8).Write(answer);
+                    server.WaitForPipeDrain();
+                } catch (IOException) { }
+                try { server.Disconnect(); } catch (InvalidOperationException) { }
+            }
+        } catch (Exception e) { if (closed==0) ended(e.Message); }
+    }
+    public void Reply(int id,string text) {
+        var waiting = reply;
+        if (waiting!=null && id==question) waiting.TrySetResult(text);
     }
     public void Request(string line) {
         if (closed!=0 || !queue.TryAdd(line)) throw new IOException(App.Tr("SSH 未连接或请求过多，请稍后重试。","SSH is disconnected or busy. Try again shortly."));
     }
     public void Dispose() {
         if (Interlocked.Exchange(ref closed,1)!=0) return;
+        stop.Set();
         queue.CompleteAdding();
         Task.Run(delegate {
             try { if(!proc.WaitForExit(1200) && job==IntPtr.Zero) proc.Kill(); } catch { }
@@ -155,12 +334,14 @@ sealed class Desk : Form {
     readonly WebView2 browser = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer{MaxJsonLength=16000000};
     readonly Dictionary<string, Connection> connections = new Dictionary<string, Connection>();
+    readonly Dictionary<string, Dictionary<string,string>> remembered = new Dictionary<string, Dictionary<string,string>>();
     FileStream output;
     string destination, partial, downloadKey;
     long expectedBytes;
     public Desk() {
         Text=App.ProductName;
-        Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+        // ExtractAssociatedIcon rejects network paths such as \\nas\tools\TmuxLens.exe.
+        try { Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch(ArgumentException) { }
         BackColor=Color.FromArgb(247,249,249);
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;
@@ -176,9 +357,40 @@ sealed class Desk : Form {
         Shown += Init;
         FormClosed += delegate { foreach(var key in new List<string>(connections.Keys)) Disconnect(key); CancelSave(); };
     }
+    // Windows 11 and updated Windows 10 include WebView2. Offer Microsoft's small installer elsewhere.
+    async Task InstallWebView() {
+        const string site="https://developer.microsoft.com/microsoft-edge/webview2/";
+        var note=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",12),
+            Text=App.Tr("正在安装 WebView2 运行库，通常需要一两分钟…","Installing the WebView2 Runtime. This usually takes a minute or two…")};
+        Controls.Add(note);
+        note.BringToFront();
+        string setup=Path.Combine(App.Root,"MicrosoftEdgeWebview2Setup.exe");
+        try {
+            ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+            using(var web=new WebClient()) await web.DownloadFileTaskAsync("https://go.microsoft.com/fwlink/p/?LinkId=2124703",setup);
+            using(var p=Process.Start(new ProcessStartInfo(setup,"/silent /install"){UseShellExecute=false})) {
+                await Task.Run(()=>p.WaitForExit());
+                if(p.ExitCode!=0) throw new IOException(App.Tr("安装程序返回 ","Installer exit code ")+p.ExitCode);
+            }
+        } catch(Exception e) {
+            throw new IOException(App.Tr("WebView2 安装未完成。请从微软官网下载「常青版引导程序」安装后重新打开：\n","WebView2 was not installed. Get the Evergreen Bootstrapper from Microsoft, install it, then reopen the app:\n")+site+"\n\n"+e.GetBaseException().Message);
+        } finally {
+            Controls.Remove(note);
+            try { File.Delete(setup); } catch { }
+        }
+    }
     async void Init(object sender,EventArgs args) {
         try {
-            var environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(App.Root,"Browser"));
+            CoreWebView2Environment environment=null;
+            for(bool installed=false;environment==null;installed=true) {
+                try { environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(App.Root,"Browser")); }
+                catch(WebView2RuntimeNotFoundException) { if(installed) throw; }
+                if(environment!=null) break;
+                if(MessageBox.Show(this,App.Tr("这台电脑缺少微软 WebView2 运行库，界面需要它才能显示。\n\n现在从微软官网下载并安装吗？约 2 MB 的安装程序会自动下载其余组件，一般不需要管理员权限。",
+                    "This PC is missing the Microsoft WebView2 Runtime that displays the interface.\n\nDownload and install it from Microsoft now? The 2 MB installer fetches the remaining components and usually needs no administrator rights."),
+                    App.ProductName,MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes) { Close(); return; }
+                await InstallWebView();
+            }
             await browser.EnsureCoreWebView2Async(environment);
             var web=browser.CoreWebView2;
             web.Settings.AreHostObjectsAllowed=false;
@@ -215,7 +427,7 @@ sealed class Desk : Form {
                 else a.Response=environment.CreateWebResourceResponse(null,404,"Not Found","");
             };
             web.Navigate(Page);
-        } catch(Exception e) { MessageBox.Show(e.ToString(),App.ProductName+" · 无法加载窗口 / Could not load window"); Close(); }
+        } catch(Exception e) { MessageBox.Show(e.GetBaseException().Message,App.ProductName+" · 无法加载窗口 / Could not load window"); Close(); }
     }
     void Post(object data) { if(!IsDisposed && browser.CoreWebView2!=null) browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(data)); }
     void UI(Action work) { if(IsHandleCreated && !IsDisposed) try { BeginInvoke(work); } catch(InvalidOperationException) {} }
@@ -268,10 +480,16 @@ sealed class Desk : Form {
         return string.Join(" ",parts);
     }
     Dictionary<string,string> Profiles(){
-        if(!File.Exists(profilesPath))return new Dictionary<string,string>();
-        var list=json.Deserialize<Dictionary<string,string>>(File.ReadAllText(profilesPath,Encoding.UTF8));
-        foreach(var pair in list){CheckName(pair.Key);ParseSsh(pair.Value);}
-        return list;
+        var good=new Dictionary<string,string>();
+        if(!File.Exists(profilesPath))return good;
+        Dictionary<string,string> list=null;
+        try{list=json.Deserialize<Dictionary<string,string>>(File.ReadAllText(profilesPath,Encoding.UTF8));}
+        catch(ArgumentException){}catch(InvalidOperationException){}
+        if(list!=null)foreach(var pair in list)
+            try{CheckName(pair.Key);ParseSsh(pair.Value);good[pair.Key]=pair.Value;}catch(ArgumentException){}
+        // One damaged entry should not hide the others. Keep the original for manual repair.
+        if(list==null||good.Count<list.Count)File.Copy(profilesPath,profilesPath+".bad",true);
+        return good;
     }
     void SaveProfile(string name,string command,bool replace){
         CheckName(name);
@@ -290,19 +508,32 @@ sealed class Desk : Form {
             else File.Move(tmp,profilesPath);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
     }
-    void Connect(string host,string command) {
+    void Connect(string host,string command,bool quiet) {
         CheckName(host);
         string args=ParseSsh(command);
         Disconnect(host);
+        Dictionary<string,string> answers;
+        if(!remembered.TryGetValue(host,out answers)) remembered[host]=answers=new Dictionary<string,string>();
         Connection c=connections[host]=new Connection();
-        c.Start(args,line=>UI(delegate {
+        Action<Action> live=work=>UI(delegate {
             Connection current;
-            if(connections.TryGetValue(host,out current) && current==c)
-                browser.CoreWebView2.PostWebMessageAsJson("{\"source\":"+json.Serialize(host)+",\"response\":"+line+"}");
-        }),error=>UI(delegate {
-            Connection current;
-            if(connections.TryGetValue(host,out current) && current==c) { Disconnect(host); Post(new {source=host,lost=error}); }
-        }));
+            if(connections.TryGetValue(host,out current) && current==c) work();
+        });
+        c.Start(args,quiet,answers,line=>live(delegate {
+            browser.CoreWebView2.PostWebMessageAsJson("{\"source\":"+json.Serialize(host)+",\"response\":"+line+"}");
+        }),error=>live(delegate {
+            Disconnect(host);
+            Post(new {source=host,lost=error});
+        }),(id,prompt,again)=>live(delegate { Post(new {source=host,ask=new {id=id,prompt=prompt,again=again}}); }));
+    }
+    // Servers often have no internet access, so this PC fetches the official tmux build for them.
+    async void FetchTmux(int id,string file) {
+        try {
+            if(!Regex.IsMatch(file,@"\Av[0-9a-z.]{1,12}/tmux-[0-9a-z.]{1,12}-linux-(?:x86_64|arm64)\.tar\.gz\z")) throw new ArgumentException(App.Tr("文件名无效。","Invalid file name."));
+            ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
+            using(var web=new WebClient())
+                Post(new {id=id,ok=true,value=Convert.ToBase64String(await web.DownloadDataTaskAsync("https://github.com/tmux/tmux-builds/releases/download/"+file))});
+        } catch(Exception e) { Post(new {id=id,ok=false,error=e.GetBaseException().Message}); }
     }
     void CancelSave() {
         if(output!=null) { try{output.Dispose();} catch {} output=null; }
@@ -345,8 +576,13 @@ sealed class Desk : Form {
                 case "profiles":result=new List<KeyValuePair<string,string>>(Profiles());break;
                 case "saveProfile":SaveProfile(host,(string)msg["command"],Convert.ToBoolean(msg["replace"]));break;
                 case "removeProfile":SaveProfile(host,null,true);break;
-                case "connect":Connect(host,(string)msg["command"]);return;
-                case "disconnect":Disconnect(host);return;
+                case "connect":Connect(host,(string)msg["command"],msg.ContainsKey("quiet")&&Convert.ToBoolean(msg["quiet"]));return;
+                case "disconnect":Disconnect(host);remembered.Remove(host);return;
+                case "answer":
+                    Connection asking;
+                    if(connections.TryGetValue(host,out asking)) asking.Reply(Convert.ToInt32(msg["ask"]),(string)msg["text"]);
+                    return;
+                case "fetchTmux":FetchTmux(id,(string)msg["file"]);return;
                 case "call":
                     Connection connection;
                     if(!connections.TryGetValue(host,out connection)) throw new IOException(App.Tr("SSH 连接已断开。","SSH is disconnected."));

@@ -45,27 +45,32 @@ Manage projects in tabs without memorizing tmux commands or shortcuts.
 
 **Windows x64 preview** · macOS coming soon
 
-Download `TmuxLens-v0.1.0-win-x64.zip` from **Releases**, extract it, and run `TmuxLens.exe`. This preview is unsigned. You can also [build from source](#build-and-test).
+Download `TmuxLens-v0.2.0-win-x64.zip` from **Releases**, extract it, and run `TmuxLens.exe`. There is nothing to install. If you can already sign in to your server over SSH, TmuxLens is ready to use.
 
-1. **Connect to a saved server** or enter an SSH command such as `ssh my-server`. Choose English or 中文 on the start screen.
-2. **TmuxLens checks for tmux.** If it’s missing on a supported host, review the command and confirm installation. You can also skip setup and use files or the cluster dashboard.
+This preview is unsigned, so Windows may show "Windows protected your PC" the first time. If the file came from this repository's Releases, choose **More info**, then **Run anyway**. You can also [build from source](#build-and-test).
+
+1. **Connect to a server.** Enter the SSH command you normally use, such as `ssh -p 2222 user@host`. TmuxLens asks for a password, code, or fingerprint approval when needed. Choose English or 中文 on the start screen.
+2. **Get tmux.** If the server has no tmux, TmuxLens asks first and then installs it. Ordinary accounts work too, without sudo. You can also skip this and use files or the cluster dashboard.
 3. **Open an existing session** or use **+** to pick a folder and start Codex, Claude Code, or a shell. Add another server whenever you need it.
 
 <details>
-<summary>Requirements and first connection</summary>
+<summary>Requirements and connection details</summary>
 
-On Windows x64, you need .NET Framework 4.8, the Microsoft Edge WebView2 Runtime, and OpenSSH. The remote Linux host needs `python3`. Persistent sessions also require `tmux`. We recommend Python 3.9+ and tmux 3.2+. To use an agent, install it and sign in on the remote host first.
+| | Needed | If it is missing |
+| --- | --- | --- |
+| PC | Windows x64 and .NET Framework 4.8 | Included in Windows 11 and in Windows 10 since version 1903 |
+| PC | OpenSSH client | Usually included in current Windows. The SSH that comes with Git for Windows also works |
+| PC | Microsoft Edge WebView2 Runtime | Included in Windows 11. Otherwise TmuxLens offers to install it from Microsoft at startup |
+| Server | Linux and Python 3.6+ | Included in most distributions. Otherwise the install command is shown |
+| Server | tmux, for sessions only | Installed after you confirm |
 
-In PowerShell, replace `my-server` with your SSH alias. Verify the host fingerprint on first login and configure a key or ssh-agent. Exit the remote shell before running the second command to check that login works without a prompt.
+You don't install TmuxLens or anything else on the server. To use an agent, install it and sign in on the server first.
 
-```powershell
-ssh my-server
-ssh -o BatchMode=yes my-server "python3 --version"
-```
+**Installing tmux:** ordinary accounts get the [official static build](https://github.com/tmux/tmux-builds). Your PC downloads about 1.2 MB, and after a checksum it goes into `~/.local/bin/tmux` on the server. The server needs no internet access, and deleting that file uninstalls it. Root accounts use the system package manager and can fall back to the static build. x86_64 and ARM64 are supported. Install tmux yourself on other systems.
 
-**If tmux is missing**, supported hosts show the target and package command (apt-get, dnf, yum, zypper, or apk). Only **Confirm installation** installs tmux and its dependencies. This requires root or non-interactive sudo permission for the command. TmuxLens never requests your administrator password. If needed, ask your administrator to install tmux or install it yourself, then click **Check again**. The app also checks `~/.local/bin/tmux`.
+**If a connection fails**, a window shows what SSH reported. Check that the same command signs in from a terminal first. Passwords are never written to disk. They stay in memory for reconnecting until you disconnect or close the app.
 
-The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`. Put advanced options in `%USERPROFILE%\.ssh\config`. Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
+The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus aliases and other options from `%USERPROFILE%\.ssh\config`. Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
 
 ![Connect to a server](docs/start.png)
 
@@ -76,7 +81,7 @@ The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`. Put adv
 | Shortcut | Action |
 | --- | --- |
 | Ctrl+T | Choose a directory and program for a new tmux session |
-| Ctrl+D | Open another Bash window in the active tmux session |
+| Ctrl+D | Open another terminal window in the active tmux session |
 | Ctrl+W | Close the local tab and leave the remote pane running |
 | Ctrl+Tab | Cycle through tabs |
 | Ctrl+Shift+P | Find an open tab |
@@ -112,9 +117,9 @@ Run these commands from the repository root on Windows x64. The source includes 
 .\test.ps1
 ```
 
-The release build writes `dist\TmuxLens.exe`. Running `.\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\release.ps1 -Version 0.1.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
+The release build writes `dist\TmuxLens.exe`. Running `.\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\release.ps1 -Version 0.2.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
 
-The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.1.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
+The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.2.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">

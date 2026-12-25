@@ -5,7 +5,7 @@ const I18n=(()=>{
   const english={
     "连接远程服务器": "Connect to a server",
     "使用 SSH 命令或已保存的连接，打开远程会话与集群看板。": "Use an SSH command or a saved connection to access remote sessions and cluster resources.",
-    "ssh my-server 或 ssh user@host": "ssh my-server or ssh user@host",
+    "ssh user@host 或 ssh -p 2222 root@host": "ssh user@host or ssh -p 2222 root@host",
     "SSH 命令": "SSH command",
     "连接": "Connect",
     "我的服务器": "My servers",
@@ -76,7 +76,7 @@ const I18n=(()=>{
     "松开以上传": "Drop to upload",
     "常用快捷键": "Keyboard shortcuts",
     "关闭": "Close",
-    "在当前会话新开 Bash": "New Bash window in this session",
+    "在当前会话新开终端": "New terminal window in this session",
     "关闭标签，保留远端会话": "Close tab and keep remote session",
     "下一个标签，在看板返回最近终端": "Next tab or return from the dashboard",
     "上一个标签": "Previous tab",
@@ -102,7 +102,7 @@ const I18n=(()=>{
     "服务器连接": "Server connections",
     "显示名称": "Display name",
     "留空时使用主机名": "Leave blank to use the host name",
-    "使用本机 OpenSSH，支持别名、-p、-l、-J、-i。请先在本机确认主机指纹并配置免交互登录。只在本机保存名称和命令。": "Use a local OpenSSH alias or -p, -l, -J and -i. Verify the host key and set up non-interactive login first. Names and commands stay on this PC.",
+    "填写你平时登录用的 SSH 命令，也支持本机 SSH config 里的别名和 -p、-l、-J、-i。需要密码或验证码时会弹窗询问。只在本机保存名称和命令。": "Enter the SSH command you normally sign in with, or an alias from your SSH config with -p, -l, -J and -i. You are asked for a password or code when needed. Only names and commands are saved on this PC.",
     "清空": "Clear",
     "保存并连接": "Save and connect"
   };
