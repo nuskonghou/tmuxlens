@@ -120,5 +120,5 @@ Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.1.0` �
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
-  <img src="docs/TmuxLens.gif" alt="围着橙色围巾的 TmuxLens 像素头像发出能量波，击碎代表繁琐操作的词块。">
+  <img src="docs/TmuxLens.gif" alt="披着绿斗篷、围着橙色围巾的 TmuxLens 像素小人发出能量波，击碎代表繁琐操作的词块。">
 </picture>
