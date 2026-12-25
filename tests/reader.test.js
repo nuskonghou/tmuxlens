@@ -7,7 +7,7 @@ const { join } = require('node:path');
 const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
-const source = readFileSync(join(__dirname, '..', 'reading.js'), 'utf8');
+const source = readFileSync(join(__dirname, '..', 'src', 'ui', 'reading.js'), 'utf8');
 function loadReader(en) {
   const { messages } = runInNewContext(source + '\nReader', {
     I18n: { en }, tr: (zh, english) => en ? english : zh

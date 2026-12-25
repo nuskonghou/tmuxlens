@@ -3,5 +3,4 @@
 *.woff2 binary
 *.png binary
 *.ico binary
-deps/** -text -diff linguist-vendored
-wv/** -text -diff linguist-vendored
+vendor/** -text -diff linguist-vendored

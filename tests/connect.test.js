@@ -6,8 +6,8 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
-const read = name => readFileSync(join(__dirname, '..', name), 'utf8');
-const pure = read('connect.js').split('const Login=')[0];
+const read = name => readFileSync(join(__dirname, '..', 'src', name), 'utf8');
+const pure = read('ui/connect.js').split('const Login=')[0];
 const evaluate = tr => runInNewContext(pure + '\n({loginQuestion,pythonCommand,connectionView,loginView,setupPose})', { tr });
 const ui = evaluate(zh => zh);
 
@@ -65,7 +65,7 @@ test('the Python command fits the account and unknown systems get none', () => {
 });
 
 test('remote.sh survives being joined into one single-quoted argument', () => {
-  const lines = read('remote.sh').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
+  const lines = read('remote/remote.sh').split('\n').map(s => s.trim()).filter(s => s && !s.startsWith('#'));
   assert.ok(lines.length > 10);
   for (const line of lines) {
     assert.ok(!line.includes("'"), line);

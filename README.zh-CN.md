@@ -1,18 +1,23 @@
-# <img src="tmuxlens.png" alt="" width="40" height="40"> <img src="docs/wordmark.svg" alt="TmuxLens" width="96" height="40">
+# <img src="docs/assets/tmuxlens.png" alt="" width="40" height="40"> <img src="docs/assets/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
-[English](README.md) · 简体中文
+[English](README.md) · 简体中文 · [产品导览](docs/README.md#简体中文) · [开始使用](#开始使用)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
+  <img src="docs/assets/TmuxLens.gif" alt="披着绿斗篷、围着橙色围巾的 TmuxLens 像素小人发出能量波，击碎代表繁琐操作的词块。">
+</picture>
 
 **轻松管理 远程 Agent 与集群算力**
 
-TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自然语言与 Codex、Claude Code 协作，在同一窗口管理多台服务器上的项目、任务和文件。
+TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex、Claude Code 自然对话，在同一窗口监控 GPU 分配、切换多台服务器上的会话、双向传输文件。
 
-在同一窗口监控集群算力、切换会话和双向传输文件。即使远程终端只显示纯文本，也能在本地阅读视图中查看排版后的 Agent 回复。
+从讨论方案到跟踪进度、分析结果，全程都可以在与 Agent 的对话中完成。表格、公式和代码直接在对话中渲染，让你专注于实验与项目本身。
 
 ## 集群计算资源监控
 
 准实时跟踪 Slurm 作业队列与节点状态，按型号查看 GPU 分配，核对 CPU 和内存资源。看板约每分钟自动刷新，也支持手动刷新。
 
-![集群概览与节点 GPU 分配，示例数据](docs/cluster.zh-CN.png)
+![集群概览与节点 GPU 分配，示例数据](docs/screenshots/cluster.zh-CN.png)
 
 从「我的任务」查看作业进度和排队原因，切回对话后，可让具有相应权限的 Agent 提交或调整任务。看板以只读方式展示调度数据，实际资源调度由 Slurm 负责。
 
@@ -21,7 +26,7 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 通过 SSH 连接后，点击 **+** 新建会话，或从侧栏恢复已有会话。<br>
 使用标签页管理多个项目，无需记忆 tmux 命令或快捷键。
 
-![多台服务器上的 Codex 和 Claude Code 会话，示例数据](docs/workspace.zh-CN.png)
+![多台服务器上的 Codex 和 Claude Code 会话，示例数据](docs/screenshots/workspace.zh-CN.png)
 
 - **Agent 回复渲染**　阅读视图在本地渲染 Markdown 表格和数学公式，支持代码语法高亮。可展开命令日志核对执行过程，也可随时切回原始终端。
 - **本地与服务器双向文件传输**　拖放上传文件、粘贴截图、下载实验结果。支持直接预览远程代码、文档和图像。
@@ -30,14 +35,14 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 <details>
 <summary>查看 Agent 跟踪实验进度的示例</summary>
 
-![远程 Agent 检查训练日志，跟踪评测进度并等待执行回归测试。示例数据](docs/followup.zh-CN.png)
+![远程 Agent 检查训练日志，跟踪评测进度并等待执行回归测试。示例数据](docs/screenshots/followup.zh-CN.png)
 
 </details>
 
 <details>
 <summary>查看文件传输与预览界面</summary>
 
-![对话与远程文件面板，示例数据](docs/files.zh-CN.png)
+![对话与远程文件面板，示例数据](docs/screenshots/files.zh-CN.png)
 
 </details>
 
@@ -72,9 +77,13 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 
 支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`，也支持 `%USERPROFILE%\.ssh\config` 里的别名和其他选项。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
 
-![连接服务器](docs/start.zh-CN.png)
+![连接服务器](docs/screenshots/start.zh-CN.png)
 
 </details>
+
+<p align="center">
+  <img src="src/ui/connection.png" width="800" alt="TmuxLens 连接、验证、安装与重试时的十种表情">
+</p>
 
 ## 标签页和会话
 
@@ -115,11 +124,11 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 在 Windows x64 上进入仓库根目录，打开 PowerShell。源码内含前端依赖和 WebView2 加载器。构建使用 .NET Framework 编译器，测试还需 Node.js。脚本已在 PowerShell 7 和 Node.js 24 上验证。
 
 ```powershell
-.\build.ps1 -Release
-.\test.ps1
+.\scripts\build.ps1 -Release
+.\scripts\test.ps1
 ```
 
-发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\build.ps1` 会把程序放在源码目录。运行 `.\release.ps1 -Version 0.2.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
+发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\scripts\build.ps1` 会把程序放在源码目录。运行 `.\scripts\release.ps1 -Version 0.2.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
 
 Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.2.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
 
@@ -128,6 +137,6 @@ Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.2.0` �
 TmuxLens 采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证。Windows 便携包内附 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
-  <img src="docs/TmuxLens.gif" alt="披着绿斗篷、围着橙色围巾的 TmuxLens 像素小人发出能量波，击碎代表繁琐操作的词块。">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
+  <img src="docs/assets/TmuxLens.gif" alt="披着绿斗篷、围着橙色围巾的 TmuxLens 像素小人发出能量波，击碎代表繁琐操作的词块。">
 </picture>

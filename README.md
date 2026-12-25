@@ -1,18 +1,23 @@
-# <img src="tmuxlens.png" alt="" width="40" height="40"> <img src="docs/wordmark.svg" alt="TmuxLens" width="96" height="40">
+# <img src="docs/assets/tmuxlens.png" alt="" width="40" height="40"> <img src="docs/assets/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
-English · [简体中文](README.zh-CN.md)
+English · [简体中文](README.zh-CN.md) · [Product tour](docs/README.md) · [Get started](#get-started)
+
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
+  <img src="docs/assets/TmuxLens.gif" alt="The TmuxLens mascot clears away terminal clutter with a burst of light.">
+</picture>
 
 **One workspace for remote agents and GPU jobs**
 
-TmuxLens is a lightweight desktop app for remote development and research. Work with Codex and Claude Code in natural language and manage projects across servers in a single window.
+Work with Codex and Claude Code across servers in one lightweight desktop app. Monitor GPU allocations, switch between sessions, and move files in both directions.
 
-Monitor cluster resources, switch sessions, and transfer files in both directions. Even when the remote terminal shows plain text, you can read formatted agent replies on your desktop.
+From planning a run to reviewing results, follow the whole workflow in one conversation. Tables, equations, and code render inline, so you can focus on your experiments and projects.
 
 ## Cluster resource monitoring
 
 Track Slurm queues, inspect node status, and view GPU allocations by model alongside CPU and memory assignments. The dashboard updates about once a minute and supports manual refresh.
 
-![Cluster overview and GPU allocation by node. Sample data.](docs/cluster.png)
+![Cluster overview and GPU allocation by node. Sample data.](docs/screenshots/cluster.png)
 
 Open **My jobs** to check progress or see why a job is pending. Return to the conversation to ask an authorized agent to submit or adjust a job. The dashboard is read-only. Slurm handles scheduling.
 
@@ -21,7 +26,7 @@ Open **My jobs** to check progress or see why a job is pending. Return to the co
 Connect over SSH, then select **+** to start a session or reopen one from the sidebar.<br>
 Manage projects in tabs without memorizing tmux commands or shortcuts.
 
-![Remote Codex and Claude Code sessions in tabs. Sample data.](docs/workspace.png)
+![Remote Codex and Claude Code sessions in tabs. Sample data.](docs/screenshots/workspace.png)
 
 - **Formatted agent replies.** The reading view renders Markdown tables and math locally, with syntax highlighting for code. Expand command logs to inspect a run or switch back to the original terminal at any time.
 - **Two-way file transfers.** Drag files into a conversation, paste screenshots, and download results. Preview remote code, documents, and images in place.
@@ -30,14 +35,14 @@ Manage projects in tabs without memorizing tmux commands or shortcuts.
 <details>
 <summary>See how a remote agent tracks an experiment</summary>
 
-![An agent checks training logs and follows evaluation progress before running regression tests. Sample data.](docs/followup.png)
+![An agent checks training logs and follows evaluation progress before running regression tests. Sample data.](docs/screenshots/followup.png)
 
 </details>
 
 <details>
 <summary>View the remote file panel</summary>
 
-![Agent conversation and remote files side by side. Sample data.](docs/files.png)
+![Agent conversation and remote files side by side. Sample data.](docs/screenshots/files.png)
 
 </details>
 
@@ -72,9 +77,13 @@ You don't install TmuxLens or anything else on the server. To use an agent, inst
 
 The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus aliases and other options from `%USERPROFILE%\.ssh\config`. Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
 
-![Connect to a server](docs/start.png)
+![Connect to a server](docs/screenshots/start.png)
 
 </details>
+
+<p align="center">
+  <img src="src/ui/connection.png" width="800" alt="TmuxLens connection and setup expressions">
+</p>
 
 ## Working in tabs
 
@@ -113,11 +122,11 @@ The visible dashboard updates about once a minute. A manual refresh can reuse da
 Run these commands from the repository root on Windows x64. The source includes the WebView2 loader and frontend dependencies. Building uses the .NET Framework compiler. Tests also require Node.js. The scripts have been tested with PowerShell 7 and Node.js 24.
 
 ```powershell
-.\build.ps1 -Release
-.\test.ps1
+.\scripts\build.ps1 -Release
+.\scripts\test.ps1
 ```
 
-The release build writes `dist\TmuxLens.exe`. Running `.\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\release.ps1 -Version 0.2.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
+The release build writes `dist\TmuxLens.exe`. Running `.\scripts\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\scripts\release.ps1 -Version 0.2.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
 
 The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.2.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
 
@@ -126,6 +135,6 @@ The Windows workflow runs on pushes and pull requests. Pushing a version tag suc
 TmuxLens is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The Windows ZIP includes both `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
 
 <picture>
-  <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
-  <img src="docs/TmuxLens.gif" alt="The TmuxLens mascot clears away terminal clutter with a burst of light.">
+  <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
+  <img src="docs/assets/TmuxLens.gif" alt="The TmuxLens mascot clears away terminal clutter with a burst of light.">
 </picture>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
+<title>TmuxLens · Remote coding agents and GPU jobs</title>
+<meta name="description" content="A lightweight workspace for Codex and Claude Code on remote servers. Track GPU allocations, follow experiments, and transfer files in one window.">
+<link rel="icon" type="image/png" href="assets/tmuxlens.png">
+<link rel="stylesheet" href="site.css">
+</head>
+<body>
+<header>
+<div class="brand"><img width="44" height="44" alt="" src="assets/tmuxlens.png"><span class="wordmark">Tmux<span>Lens</span></span></div>
+<nav><button id="lang"></button><a class="cta" href="#get" id="jump"></a></nav>
+</header>
+<main>
+<section id="intro"><div class="featureIntro" id="productKind"></div><h1 id="hero"></h1><p id="lead"></p><svg id="skyline" aria-hidden="true" viewBox="0 0 112 36" shape-rendering="crispEdges">
+ <path fill="#ffdfa3" d="M23 5h8v2h3v3h2v7h-2v3h-3v2h-8v-2h-3v-3h-2v-7h2v-3h3z"/>
+ <path fill="#fff" d="M5 15h6v-2h5v-3h8v3h4v2h6v2H5zM36 15h3v2h-3zM73 7h4V5h4V3h7v2h4v2h9v2H73zM68 7h3v2h-3z"/>
+ <path fill="#c5e9d9" d="M10 31h8v-3h7v-3h6v-4h6v-3h11v4h7v4h7v3h10v-4h5v-3h6v-3h8v4h6v4h4v4h6v2H10z"/>
+ <g fill="#8bc8b0">
+  <path d="M43 30V16h2v-2h10v2h2v14zM59 30V9h2V7h10v2h2v21zM75 30V20h2v-2h10v2h2v10z"/>
+  <path d="M65 2h1v6h-1z"/>
+ </g>
+ <path fill="#ec9148" d="M64 1h3v2h-3z"/>
+ <path stroke="#42977e" stroke-width="3" d="M45 19h10m-10 5h10m6-12h10m-10 5h10m-10 5h10m-10 5h10m6-4h10m-10 5h10"/>
+ <path stroke="#d9ffe9" stroke-width="1" d="M47 19h2m-2 5h2m14-12h2m-2 5h2m-2 5h2m-2 5h2m14-4h2m-2 5h2"/>
+ <path fill="#6bb693" d="M28 32v-5h3v-2h6v3h4v-2h5v3h8v-2h6v3h8v-2h5v2h8v-2h6v-2h4v-2h4v2h4v5h4v2H20v-1z"/>
+ <path fill="#2f8b72" d="M11 33h91v1H11zM3 33h5v1H3zm102 0h4v1h-4z"/>
+ <path fill="#f89e44" d="M52 29h2v2h-2zm44-1h2v2h-2z"/>
+</svg>
+</section>
+<section class="case"><div id="steps"></div>
+<figure><button id="zoom"><img id="screen" alt=""></button><figcaption><span id="caption" aria-live="polite"></span><button id="next"></button></figcaption></figure>
+</section>
+<section class="download" id="get"><p id="install"></p><a class="cta" href="https://github.com/nuskonghou/tmuxlens" id="download"></a></section>
+<details class="installDetails"><summary id="requirements"></summary><p id="needs"></p><p id="remote"></p></details>
+<div class="arcade" id="arcade">
+ <canvas id="sprite" role="img" width="580" height="111"></canvas>
+ <button type="button" id="play" aria-controls="sprite"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path/></svg></button>
+</div>
+<footer><span id="note"></span><span><span class="wordmark">Tmux<span>Lens</span></span> · v0.2.0</span></footer>
+</main>
+<dialog id="large"><img id="full" alt=""></dialog>
+<script src="site.js"></script>
+<script src="animation.js"></script>
+</body>
+</html>

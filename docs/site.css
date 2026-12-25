@@ -1,0 +1,107 @@
+*{box-sizing:border-box}
+:root{--ink:#15302b;--green:#086952;--sub:#4f6a62;--line:#dfe9e4;--soft:#e4f3eb}
+html{background:#f9fbf8;color:var(--ink);font:16px/1.7 system-ui,'Segoe UI','Microsoft Yahei UI',sans-serif}
+body,h1,h2,h3,p{margin:0}
+body{background:radial-gradient(ellipse 68% 52% at 74% 31%,#e3f3ed,transparent)}
+main,header{width:min(1210px,91%);margin:auto}
+button,a{font:inherit;color:inherit;cursor:pointer;text-decoration:none}
+button{border:0;background:none;padding:0}
+a:focus-visible,button:focus-visible{outline:3px solid #bb882c;outline-offset:4px}
+header,.brand,nav,footer,.download,figcaption{display:flex;align-items:center;justify-content:space-between;gap:18px}
+header{padding:24px 0}
+.brand{font-size:24px;font-weight:740;letter-spacing:-1px;gap:10px}
+.brand img{width:44px;height:44px;flex:none}
+nav{gap:25px;font-weight:550;font-size:14px}
+#lang{color:var(--green)}
+.cta{background:var(--green);color:white;border-radius:11px;padding:10px 19px;display:inline-flex;align-items:center;gap:14px;justify-content:center;font-weight:580}
+.cta:hover{background:#034c3b}
+#intro{padding:25px 0 40px;max-width:1160px}
+h1{font-size:clamp(34px,4vw,58px);line-height:1.18;letter-spacing:-.025em;text-wrap:balance}
+h1 span{color:var(--green)} #lead span{display:block}.featureIntro{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:15px;font-size:14px;font-weight:600;letter-spacing:.025em;color:var(--green)} #lead{font-weight:430;text-wrap:pretty} .installDetails{font-size:14px;line-height:1.7;color:var(--sub);padding:0 0 10px;margin-top:16px} summary{cursor:pointer;color:var(--green);width:fit-content} .installDetails p{padding-top:10px} :lang(en) h1{font-size:clamp(32px,3.63vw,48px)}
+#lead{font-size:clamp(16px,1.35vw,20px);line-height:1.7;color:var(--sub);max-width:50em;margin-top:16px;text-wrap:pretty}
+:lang(en) #lead{max-width:78ch}
+.case{display:grid;grid-template-columns:.94fr 1.93fr;gap:36px;align-items:center}
+
+.step{display:grid;gap:10px;grid-template-columns:26px 1fr;border:1px solid transparent;width:100%;text-align:left;padding:16px 15px;border-radius:14px}
+.step+.step{margin-top:5px}
+.step:hover{background:#ffffff90}
+.step[aria-pressed=true]{border:1px solid #b4d6c7;background:white;box-shadow:0 5px 15px #06382909}
+.step svg{color:var(--green);width:22px;height:22px;margin-top:3px}
+.step b{font-size:18px;display:block;line-height:1.5}
+.step span span{display:block;color:var(--sub);font-size:15px;margin-top:5px;line-height:1.6;text-wrap:pretty}
+figure{margin:0;min-width:0}
+#zoom{width:100%;background:white;display:block;line-height:0;border-radius:15px;overflow:hidden;box-shadow:0 18px 55px -21px #11473935,0 0 0 1px #c6ded4;cursor:zoom-in}
+#screen,#full{width:100%;display:block;aspect-ratio:1260/860}
+figcaption{font-size:13px;margin:14px 0 0;color:var(--sub);gap:12px}
+#next{font-weight:600;color:var(--green);white-space:nowrap}
+dialog{padding:0;border:none;max-width:96vw;max-height:96vh;background:white;border-radius:12px;cursor:zoom-out;box-shadow:0 15px 50px #08161330}
+dialog::backdrop{background:#12322ae0}
+dialog #full{width:min(96vw,139vh)}
+.download{margin-top:52px;padding:36px 40px;background:#e7f2ec;border-radius:20px;gap:28px}
+.download p{font-size:17px;line-height:1.8;max-width:42em;color:#294c42}.download p strong{font-weight:650}
+.download .cta{white-space:nowrap}
+footer{color:var(--sub);font-size:13px;padding:22px 0 39px}
+@media(max-width:1000px){.case{grid-template-columns:1fr 1.5fr;gap:22px}.step{padding:10px}.download{padding:25px}.step span span{font-size:13px}}
+@media(max-width:820px){.case{grid-template-columns:1fr}.case{gap:15px}header{padding:17px 0}.brand{font-size:20px}.brand img{width:35px;height:35px}nav{gap:13px;font-size:13px}.cta{padding:8px 12px;gap:6px}#intro{padding:26px 0 34px}#lead{margin-top:15px}.download,footer{align-items:start;flex-direction:column;gap:12px}.step{gap:6px;padding:10px 12px}.step[aria-pressed=false] span span{display:none}.step b{font-size:16px}#zoom{border-radius:9px}figcaption{font-size:12px}.download p{font-size:15px}.featureIntro{font-size:12px;gap:8px}}
+@media(max-width:380px){header .cta{display:none}}
+html:lang(zh) :is(#lead,.step span span,figcaption,.download p,.installDetails,footer){
+ font-family:"KaiTi","楷体","STKaiti","Kaiti SC","Microsoft YaHei",serif;
+ font-weight:400;
+}
+html:lang(zh) #lead{font-size:clamp(18px,1.52vw,22px);line-height:1.6}
+html:lang(zh) .step span span{font-size:17px;line-height:1.5;text-wrap:balance}
+html:lang(zh) :is(figcaption,footer){font-size:15px}
+html:lang(zh) .installDetails{font-size:17px}
+html:lang(zh) .download p{font-size:19px}
+html:lang(en) .download p{max-width:46em}
+@media(max-width:1000px){html:lang(zh) :is(.step span span,.installDetails){font-size:16px}html:lang(zh) .download p{font-size:17px}}
+@media(max-width:500px){html:lang(zh) :is(figcaption,footer){font-size:14px}}
+.arcade{position:relative;isolation:isolate;margin-top:18px;overflow:hidden;border-radius:18px;background:#dcf4ed;box-shadow:0 0 0 1px #cbe3da}
+#sprite{width:100%;image-rendering:pixelated;display:block;aspect-ratio:580 / 111}
+#play{display:grid;place-items:center;position:absolute;right:9px;top:9px;width:34px;height:34px;background:#ffffffdb;color:#0a6150;border:1px solid #a5cebb;border-radius:50%}
+#play:hover{background:#fff;color:#0b4531} #play svg{width:18px;height:18px}
+@media(max-width:820px){.arcade{border-radius:10px}#play{top:4px;right:5px;width:28px;height:28px}#play svg{width:15px;height:15px}}
+@media(max-width:585px){#sprite{aspect-ratio:355 / 146}#play{right:auto;left:5px}}
+@media(max-width:455px){.download{padding:20px 16px}.download .cta{max-width:100%;white-space:normal;text-align:center;font-size:clamp(12px,3.65vw,15px);padding:9px 10px}}
+/* A few pixel accents, with the reader and the product screenshots left intact. */
+:root{--green:#06694e;--ink:#10332e}
+.brand img{image-rendering:pixelated}
+header{padding:23px 0 21px}
+.cta,.step[aria-pressed=true],.download,.arcade,#play{
+ --cut:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% calc(100% - 8px),calc(100% - 4px) calc(100% - 8px),calc(100% - 4px) calc(100% - 4px),calc(100% - 8px) calc(100% - 4px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 8px),0 calc(100% - 8px));
+ border-radius:0;clip-path:var(--cut)
+}
+.cta{font-weight:650;gap:10px;box-shadow:inset 0 -4px #064337,inset 0 2px #179572;padding:10px 18px 13px;background:#067252}
+.cta:active{transform:translateY(2px);box-shadow:inset 0 -2px #063f33}
+.cta::after{content:"";width:14px;height:14px;flex-shrink:0;background:#b0ffd3;clip-path:polygon(38% 0,62% 0,62% 57%,74% 57%,74% 43%,100% 43%,100% 63%,84% 63%,84% 77%,68% 77%,68% 90%,60% 90%,60% 100%,40% 100%,40% 90%,32% 90%,32% 77%,16% 77%,16% 63%,0 63%,0 43%,26% 43%,26% 57%,38% 57%)}
+html:lang(zh) .step span span{white-space:pre-line;text-wrap:balance}
+.cta:focus-visible,.step[aria-pressed=true]:focus-visible,#play:focus-visible{outline:3px solid #f2a62e;outline-offset:-5px}
+#intro{position:relative;max-width:none}
+.featureIntro::before{content:"";width:15px;height:15px;margin:0 2px 0 1px;background:#099666;clip-path:polygon(40% 0,60% 0,60% 25%,75% 25%,75% 40%,100% 40%,100% 60%,75% 60%,75% 75%,60% 75%,60% 100%,40% 100%,40% 75%,25% 75%,25% 60%,0 60%,0 40%,25% 40%,25% 25%,40% 25%)}
+.featureIntro{gap:8px}
+.step{border-radius:7px;gap:13px;grid-template-columns:27px auto}
+.step svg{margin-top:1px;width:26px;height:26px;shape-rendering:crispEdges}
+.step[aria-pressed=true]{border:0;padding:17px 16px;background:#d8efe4;box-shadow:inset 4px 0 #077356,inset 0 -3px #bfdfd0}
+.step:not([aria-pressed=true]):hover{background:#eaf5ef}
+#zoom{border-radius:8px;box-shadow:0 0 0 2px #bfd9ce,0 6px 0 1px #d7e9e0,0 20px 40px -23px #10463a40}
+figcaption{margin-top:18px}
+.download{box-shadow:inset 0 -4px #cee6da}
+.arcade{box-shadow:none}#play{box-shadow:0 2px #438369}
+#skyline{width:228px;height:auto;position:absolute;bottom:40px;right:1%;pointer-events:none}
+@media(max-width:1120px){#skyline{display:none}}
+@media(max-width:1000px){.step[aria-pressed=true]{padding:11px}.step{gap:9px}}
+@media(max-width:820px){.step[aria-pressed=true]{padding:11px 13px}.step svg{width:22px;height:22px}.step{grid-template-columns:24px auto}.cta{padding:8px 12px 11px;gap:8px}}
+@media(max-width:455px){.download .cta{max-width:100%;white-space:normal;text-align:center;font-size:clamp(12px,3.65vw,15px);padding:9px 10px 12px}}
+@media(max-width:380px){header .cta{display:none}}
+@media(forced-colors:active){.cta,.step[aria-pressed=true],.download,#play{clip-path:none;border:1px solid ButtonText}}
+
+.wordmark{color:#005537;font-family:system-ui,'Segoe UI',sans-serif;white-space:nowrap}.wordmark>span{display:inline-block;overflow:hidden;vertical-align:baseline;width:2.240em;height:.7em;margin-left:.085em;color:transparent;background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 10' preserveAspectRatio='none'%3E%3Cpath fill='%23e45818' fill-rule='evenodd' d='M0 0h2.4v8H7v2H0z M9 3h5v1h1v3h-5v1.3h5V10H9V9H8V4h1z M10 4.6V6h3V4.6z M16.2 3h2v1h1V3h3v1h1v6H21V5h-2.6v5h-2.2z M25.5 3H32v1.8h-5.3v1h4.2v1H32V9h-1.2v1h-6.3V8.2h5.2v-1h-4.2v-1h-1V4h1z'/%3E%3C/svg%3E") center/100% 100% no-repeat}
+@media(forced-colors:active),print{.wordmark>span{display:inline;color:#e45818;background:none;margin:0}}
+:is(footer,.installDetails) .wordmark{font-weight:650}
+@media screen and (forced-colors:none){
+:is(.brand,footer) .wordmark{position:relative;display:inline-block;vertical-align:middle;flex:none;width:4em;height:1.67em;line-height:.86;font-weight:750;letter-spacing:-.045em}
+:is(.brand,footer) .wordmark>span{position:absolute;bottom:.03em;right:0;margin:0;width:2.24em;height:.7em}
+:is(.brand,footer) .wordmark::before,:is(.brand,footer) .wordmark::after{content:"";position:absolute;bottom:.04em;background:#138b67}
+:is(.brand,footer) .wordmark::before{left:.10em;width:.52em;height:.52em;clip-path:polygon(0 0,40% 0,40% 20%,60% 20%,60% 40%,80% 40%,80% 60%,60% 60%,60% 80%,40% 80%,40% 100%,0 100%,0 80%,20% 80%,20% 60%,40% 60%,40% 40%,20% 40%,20% 20%,0 20%)}
+:is(.brand,footer) .wordmark::after{left:.72em;width:.77em;height:.11em}
+}

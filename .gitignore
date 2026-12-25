@@ -1,4 +1,4 @@
-# Root build outputs. The dist directories in deps are runtime dependencies.
+# Root build outputs. The dist directories in vendor are runtime dependencies.
 /dist/
 /*.exe
 /licenses.txt

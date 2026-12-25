@@ -7,7 +7,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { join } = require('node:path');
 const { runInNewContext } = require('node:vm');
-const read = name => readFileSync(join(__dirname, '..', name), 'utf8');
+const read = name => readFileSync(join(__dirname, '..', 'src', 'ui', name), 'utf8');
 const html = read('index.html');
 const script = read('locale.js');
 const key = 'panedesk.language';
