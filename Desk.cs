@@ -674,9 +674,9 @@ sealed class Desk : Form {
                     break;
                 case "abort": if(downloadKey==(string)msg["key"]) CancelSave();break;
                 case "about":
-                    using(var licenseWindow=new Form {Text=App.ProductName+" · "+App.Tr("组件许可","Third-party licenses"),Width=760,Height=600,StartPosition=FormStartPosition.CenterParent}) {
+                    using(var licenseWindow=new Form {Text=App.ProductName+" · "+App.Tr("组件许可","Licenses"),Width=760,Height=600,StartPosition=FormStartPosition.CenterParent}) {
                         var licenses=new TextBox {Dock=DockStyle.Fill, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical};
-                        licenses.Text=(App.Asset("licenses.txt")+"\n\nMicrosoft WebView2\n"+App.Asset("LICENSE.txt")+"\n"+App.Asset("NOTICE.txt")).Replace("\r","").Replace("\n","\r\n");
+                        licenses.Text=(App.Asset("TmuxLens.LICENSE")+"\n\n"+App.Asset("licenses.txt")+"\n\nMicrosoft WebView2\n"+App.Asset("LICENSE.txt")+"\n"+App.Asset("NOTICE.txt")).Replace("\r","").Replace("\n","\r\n");
                         licenseWindow.Controls.Add(licenses);
                         licenseWindow.ShowDialog(this);
                     }

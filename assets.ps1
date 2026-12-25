@@ -1,4 +1,5 @@
 $webAssets = [ordered]@{
+    'TmuxLens.LICENSE'='LICENSE'
     'tmuxlens.png'='tmuxlens.png'
     'connection.png'='connection.png'
     'skyline.png'='skyline.png'

@@ -121,6 +121,10 @@ The release build writes `dist\TmuxLens.exe`. Running `.\build.ps1` alone puts t
 
 The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.2.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
 
+## License
+
+TmuxLens is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The Windows ZIP includes both `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
   <img src="docs/TmuxLens.gif" alt="The TmuxLens mascot clears away terminal clutter with a burst of light.">

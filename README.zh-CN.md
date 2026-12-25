@@ -123,6 +123,10 @@ TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自�
 
 Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.2.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
 
+## 许可证
+
+TmuxLens 采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证。Windows 便携包内附 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。
+
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="tmuxlens.png">
   <img src="docs/TmuxLens.gif" alt="披着绿斗篷、围着橙色围巾的 TmuxLens 像素小人发出能量波，击碎代表繁琐操作的词块。">

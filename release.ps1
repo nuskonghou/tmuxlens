@@ -24,6 +24,7 @@ try {
     $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
     try {
         [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $dist 'TmuxLens.exe'), 'TmuxLens.exe')
+        [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, (Join-Path $PSScriptRoot 'LICENSE'), 'LICENSE')
         $notice = $zip.CreateEntry('THIRD-PARTY-NOTICES.txt')
         $writer = [IO.StreamWriter]::new($notice.Open(), [Text.UTF8Encoding]::new($false))
         try { $writer.WriteLine(($notices -join [Environment]::NewLine)) }
