@@ -1,5 +1,5 @@
 'use strict';
-// Questions from ssh while signing in, and one plain popup when a connection does not open.
+// Keep SSH questions, connection status and setup hints separate from transport.
 
 // Sort a question from ssh into the dialog that should ask it.
 function loginQuestion(prompt){
@@ -22,6 +22,39 @@ function pythonCommand(manager,root){
   return sudo+install.replace('{}',sudo);
 }
 
+function connectionView(s,missing){
+  if(s.connecting||s.retry){
+    const count=s.attempts?' · '+s.attempts+'/3':'';
+    const title=s.retry?tr('等待重连 ','Waiting to retry '):s.attempts?tr('正在重连 ','Reconnecting to '):tr('正在连接 ','Connecting to ');
+    return {pose:s.retry?'retry':'connecting',title:title+s.name+count,
+      text:s.retry?tr('连接中断，将自动重试。也可以立即重新连接。','The connection dropped. We’ll retry automatically, or you can reconnect now.')
+        :tr('可以切换到其他标签，连接会在后台继续。','You can switch tabs while the connection opens.')};
+  }
+  if(!s.online)return {pose:s.error&&!s.canceled?'fail':'info',title:s.canceled?tr('已取消登录 ','Sign-in canceled · ')+s.name:
+    s.seen?s.name+tr(' 已断开',' disconnected'):tr('未连接到 ','Not connected to ')+s.name,
+    text:s.seen?tr('重新连接后，可继续使用已打开的标签。','Reconnect to resume your open tabs.'):
+      tr('可重新连接，或从左侧选择其他服务器。','Reconnect or choose another server from the sidebar.')};
+  if(missing)return {pose:'retry',title:tr('原窗格已结束或计算节点已变化','The pane ended or the host changed'),
+    text:tr('请在左侧选择其他窗格，或关闭此标签。','Choose another pane on the left or close this tab.')};
+  return {pose:'ready',title:tr('已连接 ','Connected to ')+s.name,
+    text:s.panes.length?tr('从左侧打开已有会话，或新开一个终端。','Open a session from the sidebar or start a new terminal.'):
+      tr('还没有 tmux 会话。新开一个终端，或自定义会话名称和目录。','No tmux sessions yet. Start a terminal or create a named session in a folder of your choice.')};
+}
+
+function loginView(kind,again){
+  if(kind==='host')return ['trust',tr('SSH · 核对主机指纹','SSH · Verify host key')];
+  if(again)return ['retry',tr('SSH · 验证未通过','SSH · Try again')];
+  if(kind==='password')return ['secret',tr('SSH · 密码验证','SSH · Password')];
+  if(kind==='passphrase')return ['secret',tr('SSH · 解锁密钥','SSH · Unlock key')];
+  return ['code',kind==='code'?tr('SSH · 验证码','SSH · Verification code'):tr('SSH · 身份验证','SSH · Authentication')];
+}
+
+function setupPose(state){
+  if(state.busy)return state.busy==='install'?'working':'connecting';
+  if(state.skipped)return 'info';
+  return state.message?'retry':'setup';
+}
+
 const Login=(()=>{
   const box=$('login'),queue=[];
   let item=null;
@@ -30,9 +63,12 @@ const Login=(()=>{
     if(!item)return;
     const {s,ask}=item,q=loginQuestion(ask.prompt),host=q.kind==='host';
     const secret=q.kind!=='code';
+    const [pose,step]=loginView(q.kind,ask.again);
+    box.querySelector('.mascot').dataset.pose=pose;
+    $('loginStep').textContent=step;
     $('loginTitle').textContent=host?tr('首次连接 ','First connection to ')+s.name:tr('登录 ','Sign in to ')+s.name;
-    $('loginText').textContent=host?tr('请核对服务器指纹。如果服务商或管理员提供过指纹，应与下面一致。确认后会记住这台服务器。','Check the server’s fingerprint. It should match the one from your provider or administrator, if you have it. This server will be remembered.')
-      :q.kind==='password'?tr('密码不会写入磁盘。程序打开期间留在内存里供断线重连，断开或关闭后清除。','The password is never written to disk. It stays in memory for reconnecting until you disconnect or close the app.')
+    $('loginText').textContent=host?tr('请与管理员或服务商提供的主机指纹核对，确认一致后再信任这台服务器。','Check this fingerprint against the one from your administrator or provider before trusting this server.')
+      :q.kind==='password'?tr('密码仅在内存中暂存，用于断线重连。断开服务器或退出应用后清除。','Your password stays in memory for reconnecting. It is cleared when you disconnect or quit.')
       :q.kind==='passphrase'?tr('这个密钥设有口令，解锁后才能使用。','This key is protected. Enter its passphrase to unlock it.')
       :tr('服务器要求进一步验证。','The server needs another verification step.');
     $('loginDetail').textContent=host?[q.host,q.print].filter(Boolean).join('\n')||ask.prompt:q.kind==='code'||q.kind==='other'?ask.prompt.trim():'';
@@ -57,7 +93,7 @@ const Login=(()=>{
     if(!item)return;
     const s=item.s;
     web.postMessage({type:'disconnect',cluster:s.name});
-    invalidate(s);s.error=tr('已取消登录。','Sign-in canceled.');renderServer();
+    invalidate(s);s.canceled=true;s.error='';renderServer();
   }
   $('loginForm').onsubmit=e=>{
     e.preventDefault();if(!item)return;
@@ -79,8 +115,10 @@ const Failure=(()=>{
     item=queue.shift();
     if(!item)return;
     const {s,python}=item;
-    $('failureTitle').textContent=python?s.name+tr(' 缺少 Python 3',' needs Python 3'):tr('SSH 没连上 ','SSH could not connect to ')+s.name;
-    $('failureText').textContent=python?tr('SSH 已连上，但服务器上没有 Python 3.6 或更高版本。在服务器上安装后再重试：','SSH works, but the server has no Python 3.6 or later. Install it on the server, then try again:')
+    box.querySelector('.mascot').dataset.pose=python?'setup':'fail';
+    $('failureStep').textContent=python?tr('远端环境 · SSH 已连接','Remote setup · SSH connected'):tr('SSH · 连接失败','SSH · Connection failed');
+    $('failureTitle').textContent=python?s.name+tr(' 缺少 Python 3',' needs Python 3'):tr('无法连接到 ','Could not connect to ')+s.name;
+    $('failureText').textContent=python?tr('请在远程服务器上安装 Python 3.6 或更高版本，再重新连接。','Install Python 3.6 or later on the remote server, then reconnect.')
       :tr('请先确认在终端里用这条命令能登录，再回来重试。','Check that this command signs in from a terminal, then try again.');
     $('failureDetail').textContent=python||s.command+'\n\n'+s.error;
     $('failureRetry').textContent=tr('重新连接','Reconnect');
@@ -91,3 +129,36 @@ const Failure=(()=>{
   $('failureRetry').onclick=()=>{const {s}=item;box.close();connect(s)};
   return {open(s,python){queue.push({s,python});if(!item)next()}};
 })();
+
+function paintConnection(s,missing){
+  const {pose,title,text}=connectionView(s,missing);
+  $('blankArt').dataset.pose=pose;
+  $('blankTitle').textContent=title;
+  $('blankTitle').classList.toggle('pendingLink',s.connecting||!!s.retry);
+  $('blankText').textContent=text;
+  const details=$('linkDetails');
+  details.hidden=!s.error;
+  if(!s.error||details.dataset.host!==s.name)details.open=false;
+  details.dataset.host=s.name;
+  $('errorLabel').textContent=tr('查看错误详情','Show error details');
+  $('netError').textContent=s.error;
+}
+
+// A dashboard or a restored tab replaces the connection scene immediately.
+// Give it a short, non-modal acknowledgement, without taking keyboard focus.
+let noticeServer,noticeTimer;
+function clearLinkNotice(s){
+  if(noticeServer!==s)return;
+  clearTimeout(noticeTimer);
+  $('linkNotice').hidden=true;
+  noticeServer=null;
+}
+function showLinkNotice(s,message){
+  if(s!==current||!s.online||$('shell').hidden)return;
+  clearTimeout(noticeTimer);
+  noticeServer=s;
+  const notice=$('linkNotice');
+  notice.querySelector('b').textContent=message;
+  notice.hidden=false;
+  noticeTimer=setTimeout(()=>clearLinkNotice(s),2600);
+}

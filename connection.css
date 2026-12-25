@@ -1,0 +1,128 @@
+/* The ten 80px frames share the same palette as the app icon. */
+.mascot{
+  --frame:0;--size:80px;
+  display:block;width:var(--size);height:var(--size);flex:none;
+  background:url("connection.png") no-repeat;
+  background-size:1000% 100%;background-position:calc(-1 * var(--frame) * var(--size)) 0;
+  image-rendering:pixelated;pointer-events:none
+}
+.mascot[data-pose=ready]{--frame:1}
+.mascot[data-pose=fail]{--frame:2}
+.mascot[data-pose=trust]{--frame:3}
+.mascot[data-pose=secret]{--frame:4}
+.mascot[data-pose=code]{--frame:5}
+.mascot[data-pose=setup]{--frame:6}
+.mascot[data-pose=working]{--frame:7}
+.mascot[data-pose=retry]{--frame:8}
+.mascot[data-pose=info]{--frame:9}
+
+/* Keep pixel edges local to connection controls. */
+:where(.linkDialog,#tmuxSetup,#blank,#linkNotice,#quickHost,#both){
+  --step:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% calc(100% - 8px),calc(100% - 4px) calc(100% - 8px),calc(100% - 4px) calc(100% - 4px),calc(100% - 8px) calc(100% - 4px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 8px),0 calc(100% - 8px));
+}
+:is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary,#both{
+  clip-path:var(--step);border:0;border-radius:0;font-weight:600;
+  padding:10px 18px 12px;background:#087153;color:white;
+  box-shadow:inset 0 -3px #054937,inset 0 2px #22926f
+}
+:is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary:hover,#both:hover{background:#075d46}
+:is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary:active,#both:active{transform:translateY(1px)}
+:is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary:focus-visible,#both:focus-visible{outline:2px solid #ffcf70;outline-offset:-5px}
+:is(.linkDialog,#tmuxSetup,#blank) :is(.outline,input){border-radius:5px}
+:is(.linkDialog,#tmuxSetup,#blank) .outline{padding:9px 14px;color:#1e5547;border-color:#bdd4ca}
+.linkDialog{--tint:#e5f6ec;--accent:#0b6a50;--edgeTone:#bfdece;--pad:24px;
+  padding:0 var(--pad) var(--pad);border:0;border-radius:0;clip-path:var(--step);
+  width:min(482px,92vw);min-width:0;max-height:91vh;overflow:auto;
+  background:white;box-shadow:inset 0 -4px #caddd4;scrollbar-width:thin
+}
+.linkDialog::backdrop{background:#08261e63;backdrop-filter:blur(2px)}
+body:has(:is(#login,#failure)[open]) #blank{visibility:hidden}
+.linkDialog:has([data-pose=fail]){--tint:#ffede4;--edgeTone:#f3cfb9;--accent:#9d4021}
+.linkDialog:has([data-pose=setup],[data-pose=retry]){--tint:#fff3da;--edgeTone:#efd8ac;--accent:#865017}
+.linkHead{
+  margin:0 calc(0px - var(--pad)) 19px;display:flex;gap:15px;
+  align-items:center;padding:12px 13px 11px 15px;
+  background:var(--tint);border-bottom:2px solid var(--edgeTone)
+}
+.linkHead>div,.linkHead>b{min-width:0;flex:1}
+.linkHead b,.setupBody>b{display:block;font-size:18px;line-height:1.4;overflow-wrap:anywhere;color:#18352d}
+.linkHead small,.setupHost{display:block;margin-bottom:4px;font-size:12px;font-weight:600;line-height:1.5;color:var(--accent,#106651);letter-spacing:.025em}
+.linkHead .icon{align-self:flex-start;flex:none;color:#455f56}
+.linkHead .icon:hover{background:#ffffffc9}
+#connections .linkHead{margin-bottom:12px}
+#connections .mascot{--size:60px}
+.linkDialog p{font-size:14px;line-height:1.68;color:#465f57;margin-bottom:14px;overflow-wrap:anywhere}
+#login p:empty{display:none}
+.linkDialog pre,#netError,.setupBody code{
+  padding:11px 14px;margin:0 0 16px;
+  max-height:min(210px,30vh);overflow:auto;background:#f3f7f5;
+  border-left:3px solid var(--edgeTone,#b9dac9);color:#243e37;
+  font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;scrollbar-width:thin
+}
+#loginField{overflow-wrap:anywhere;color:#294e42;font-weight:600}
+#loginInput{font-size:15px;font-weight:400}
+#loginError,.setupBody .error{color:#a0392d}
+#loginSubmit,#failureRetry{margin-top:1px;min-height:42px}
+#blank{
+  flex:1;display:flex;flex-direction:column;justify-content:safe center;align-items:center;
+  text-align:center;padding:20px 18px 8vh;gap:14px;overflow-wrap:anywhere
+}
+#blank>*{flex:none;max-width:100%}
+.connectionScene{
+  display:grid;place-items:center;width:420px;height:158px;
+  background:url("skyline.png") center bottom / 100% auto no-repeat;image-rendering:pixelated
+}
+.connectionScene .mascot{--size:144px;margin-bottom:24px}
+#blank h2{font-size:22px;font-weight:650;line-height:1.4;color:#173a31}
+#blank p{margin:7px auto 0;max-width:470px;color:#557068}
+.blankActions,.setupActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.blankActions{margin-top:6px;justify-content:center}
+.pendingLink::after{
+  content:"";display:inline-block;width:20px;height:4px;background:repeating-linear-gradient(90deg,#149276 0 4px,transparent 4px 8px);
+  margin:0 0 2px 7px;animation:linkDots 1.2s steps(3,end) infinite
+}
+@keyframes linkDots{from{clip-path:inset(0 100% 0 0)}to{clip-path:inset(0 -20% 0 0)}}
+@media(prefers-reduced-motion:reduce){.pendingLink::after{animation:none}}
+#linkDetails{width:min(510px,100%);font-size:13px}
+#linkDetails summary{color:#895432;cursor:pointer;display:list-item;width:fit-content;margin:auto}
+#netError{margin:10px 0 0;text-align:left;max-height:130px;background:#fff5ee;border-color:#f2b692}
+#linkNotice{
+  position:fixed;z-index:5;pointer-events:none;bottom:24px;left:50%;transform:translateX(-50%);
+  display:flex;align-items:center;padding:4px 19px 6px 9px;gap:8px;
+  clip-path:var(--step);background:#123f34;color:white;box-shadow:inset 0 -3px #062e24;
+  max-width:min(560px,80vw);overflow-wrap:anywhere
+}
+#linkNotice .mascot{--size:52px}
+#linkNotice b{font-weight:600}
+#tmuxSetup{flex:none;max-height:46%;padding:12px 20px;background:#fafcfb;overflow-wrap:anywhere}
+#tmuxSetup.standalone{flex:1;max-height:none;display:flex;align-items:safe center;justify-content:center;background:white}
+.setupCard{display:flex;gap:16px;align-items:flex-start;padding:17px 19px 18px 12px;
+  background:#eaf6f0;clip-path:var(--step);box-shadow:inset 0 -3px #d2e8dc;width:100%}
+.standalone .setupCard{max-width:630px}
+.setupCard:has([data-pose=retry]){background:#fff4e5;box-shadow:inset 0 -3px #f1dbc3}
+.setupBody{flex:1;min-width:0}
+.setupBody>b{font-size:16px}
+.setupBody p{margin-top:6px;color:#466257;max-width:74ch;font-size:13px;line-height:1.6}
+.setupBody code{display:block;margin:10px 0;background:#ffffffce;max-height:100px;padding:7px 10px}
+.setupActions{margin-top:12px;gap:7px}
+.setupActions button{font-size:13px}
+#tmuxSetup.collapsed .setupCard,.setupCard:has(.pendingLink){align-items:center;padding-block:8px}
+#tmuxSetup.collapsed .mascot{--size:44px}
+#tmuxSetup.collapsed .setupBody{display:flex;align-items:center;gap:10px;justify-content:space-between;flex-wrap:wrap}
+@media(max-width:980px),(max-height:640px){
+  #tmuxSetup{padding:8px;max-height:53%}
+  .setupCard{gap:10px;padding:12px 14px 15px 9px}
+  .setupCard .mascot{--size:64px}
+  #tmuxSetup .setupActions button{padding:7px 10px 9px;font-size:12px}
+  .connectionScene{width:315px;height:118px}
+  .connectionScene .mascot{--size:108px;margin-bottom:18px}
+  #blank{padding-block:12px;gap:9px}
+  #blank h2{font-size:19px}
+  .linkHead .mascot{--size:64px}
+  .linkHead{padding-block:7px;margin-bottom:14px}
+  .linkDialog{--pad:19px}
+  .linkDialog pre{max-height:24vh}
+}
+@media(forced-colors:active){
+  .linkDialog,:is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary,#linkNotice,#both{clip-path:none;border:1px solid ButtonText}
+}

@@ -42,6 +42,10 @@ foreach ($match in [regex]::Matches($page, '<(?:script|link|img)\b[^>]*?(?:src|h
     $name = $match.Groups[1].Value
     if (-not $webAssets.Contains($name)) { throw "Unregistered page resource: $name" }
 }
+$connectionCss = Get-Content -LiteralPath 'connection.css' -Raw -Encoding UTF8
+foreach ($match in [regex]::Matches($connectionCss, 'url\("([^"]+)"\)')) {
+    if (-not $webAssets.Contains($match.Groups[1].Value)) { throw "Unregistered connection artwork: $($match.Groups[1].Value)" }
+}
 foreach ($entry in $webAssets.GetEnumerator()) {
     $stream = $assembly.GetManifestResourceStream($entry.Key)
     if (-not $stream) { throw "Missing resource: $($entry.Key)" }

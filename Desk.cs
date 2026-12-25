@@ -328,6 +328,63 @@ sealed class Connection : IDisposable {
     }
 }
 
+// WebView2 cannot render its own setup prompt. Share the same pixel art with
+// the native bootstrap UI, including its error and in-progress states.
+sealed class RuntimeBanner : Panel {
+    public enum Pose { Failed=2, Setup=6, Installing=7 }
+    readonly Bitmap sprite;
+    public RuntimeBanner(Pose pose, string title) {
+        Height=104;
+        BackColor=pose==Pose.Failed ? Color.FromArgb(255,237,228) : Color.FromArgb(229,246,236);
+        using(var stream=new MemoryStream(App.Bytes("connection.png")))
+        using(var sheet=new Bitmap(stream))
+            sprite=sheet.Clone(new Rectangle((int)pose*80,0,80,80),System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+        Controls.Add(new Label{Dock=DockStyle.Fill,Padding=new Padding(104,0,14,0),
+            ForeColor=Color.FromArgb(24,53,45),TextAlign=ContentAlignment.MiddleLeft,
+            Font=new Font("Segoe UI",13,FontStyle.Bold),Text=title,UseMnemonic=false,BackColor=Color.Transparent});
+    }
+    protected override void OnPaintBackground(PaintEventArgs e) {
+        base.OnPaintBackground(e);
+        int size=Height*80/104;
+        e.Graphics.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.NearestNeighbor;
+        e.Graphics.PixelOffsetMode=System.Drawing.Drawing2D.PixelOffsetMode.Half;
+        e.Graphics.DrawImage(sprite,new Rectangle((Height-size)/2,(Height-size)/2,size,size));
+    }
+    protected override void Dispose(bool disposing) {
+        if(disposing && sprite!=null)sprite.Dispose();
+        base.Dispose(disposing);
+    }
+    public static bool Prompt(Form owner,string error=null) {
+        bool failed=error!=null;
+        using(var box=new Form{Text=App.ProductName,ShowInTaskbar=false,ShowIcon=false,
+            StartPosition=FormStartPosition.CenterParent,FormBorderStyle=FormBorderStyle.FixedDialog,
+            MinimizeBox=false,MaximizeBox=false,BackColor=Color.White,Font=new Font("Segoe UI",10),
+            AutoScaleMode=AutoScaleMode.Dpi,AutoScaleDimensions=new SizeF(96,96),ClientSize=new Size(484,failed?346:296)}) {
+            var header=new RuntimeBanner(failed?Pose.Failed:Pose.Setup,failed?
+                App.Tr("无法加载窗口","Could not load window"):App.Tr("需要安装 WebView2","WebView2 required")){Dock=DockStyle.Top};
+            var body=new TextBox{ReadOnly=true,Multiline=true,BorderStyle=BorderStyle.None,BackColor=Color.White,
+                ForeColor=Color.FromArgb(52,78,69),Location=new Point(24,122),Width=436,Height=failed?147:97,
+                ScrollBars=failed?ScrollBars.Vertical:ScrollBars.None,TabStop=failed,Text=(error??App.Tr(
+                "这台电脑缺少显示界面所需的微软 WebView2 运行库。\n\n确认后将从微软官网下载约 2 MB 的安装程序，由它获取其余组件。通常无需管理员权限。",
+                "This PC needs the Microsoft WebView2 Runtime to display TmuxLens.\n\nDownload the 2 MB installer from Microsoft? It fetches the remaining components and usually needs no administrator rights.")).Replace("\r","").Replace("\n","\r\n")};
+            var ok=new Button{Text=failed?App.Tr("关闭","Close"):App.Tr("下载并安装","Download and install"),
+                Location=new Point(282,box.ClientSize.Height-58),Size=new Size(178,37),
+                BackColor=Color.FromArgb(8,113,83),ForeColor=Color.White,FlatStyle=FlatStyle.Flat,
+                DialogResult=failed?DialogResult.Cancel:DialogResult.OK};
+            ok.FlatAppearance.BorderSize=0;
+            box.Controls.AddRange(new Control[]{header,body,ok});
+            if(!failed) {
+                var cancel=new Button{Text=App.Tr("取消","Cancel"),Location=new Point(175,ok.Top),
+                    Size=new Size(96,37),FlatStyle=FlatStyle.Flat,DialogResult=DialogResult.Cancel};
+                cancel.FlatAppearance.BorderColor=Color.FromArgb(189,212,202);
+                box.Controls.Add(cancel);box.CancelButton=cancel;
+                box.ActiveControl=cancel;
+            } else {box.CancelButton=ok;box.ActiveControl=ok;}
+            return box.ShowDialog(owner)==DialogResult.OK;
+        }
+    }
+}
+
 sealed class Desk : Form {
     // Keep the embedded page origin stable for localStorage (language, recent panes, stars).
     const string Page = "https://panedesk.invalid/";
@@ -360,8 +417,14 @@ sealed class Desk : Form {
     // Windows 11 and updated Windows 10 include WebView2. Offer Microsoft's small installer elsewhere.
     async Task InstallWebView() {
         const string site="https://developer.microsoft.com/microsoft-edge/webview2/";
-        var note=new Label{Dock=DockStyle.Fill,TextAlign=ContentAlignment.MiddleCenter,Font=new Font("Segoe UI",12),
-            Text=App.Tr("正在安装 WebView2 运行库，通常需要一两分钟…","Installing the WebView2 Runtime. This usually takes a minute or two…")};
+        var note=new Panel{Dock=DockStyle.Fill,BackColor=BackColor};
+        var banner=new RuntimeBanner(RuntimeBanner.Pose.Installing,
+            App.Tr("正在安装 WebView2，通常需要一两分钟…","Installing WebView2. This usually takes a minute or two…"));
+        float scale;
+        using(var g=CreateGraphics())scale=g.DpiX/96f;
+        banner.Width=504;banner.Scale(new SizeF(scale,scale));
+        note.Controls.Add(banner);
+        note.Resize+=delegate { banner.Location=new Point((note.Width-banner.Width)/2,(note.Height-banner.Height)/2); };
         Controls.Add(note);
         note.BringToFront();
         string setup=Path.Combine(App.Root,"MicrosoftEdgeWebview2Setup.exe");
@@ -375,7 +438,7 @@ sealed class Desk : Form {
         } catch(Exception e) {
             throw new IOException(App.Tr("WebView2 安装未完成。请从微软官网下载「常青版引导程序」安装后重新打开：\n","WebView2 was not installed. Get the Evergreen Bootstrapper from Microsoft, install it, then reopen the app:\n")+site+"\n\n"+e.GetBaseException().Message);
         } finally {
-            Controls.Remove(note);
+            note.Dispose();
             try { File.Delete(setup); } catch { }
         }
     }
@@ -386,9 +449,7 @@ sealed class Desk : Form {
                 try { environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(App.Root,"Browser")); }
                 catch(WebView2RuntimeNotFoundException) { if(installed) throw; }
                 if(environment!=null) break;
-                if(MessageBox.Show(this,App.Tr("这台电脑缺少微软 WebView2 运行库，界面需要它才能显示。\n\n现在从微软官网下载并安装吗？约 2 MB 的安装程序会自动下载其余组件，一般不需要管理员权限。",
-                    "This PC is missing the Microsoft WebView2 Runtime that displays the interface.\n\nDownload and install it from Microsoft now? The 2 MB installer fetches the remaining components and usually needs no administrator rights."),
-                    App.ProductName,MessageBoxButtons.YesNo,MessageBoxIcon.Information)!=DialogResult.Yes) { Close(); return; }
+                if(!RuntimeBanner.Prompt(this)) { Close(); return; }
                 await InstallWebView();
             }
             await browser.EnsureCoreWebView2Async(environment);
@@ -412,7 +473,7 @@ sealed class Desk : Form {
                 if(name.EndsWith(".js"))assets[name]="text/javascript; charset=utf-8";
                 if(name.EndsWith(".css"))assets[name]="text/css; charset=utf-8";
                 if(name.EndsWith(".woff2"))assets[name]="font/woff2";
-                if(name=="tmuxlens.png")assets[name]="image/png";
+                if(name.EndsWith(".png"))assets[name]="image/png";
             }
             web.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             web.WebResourceRequested+=delegate(object s,CoreWebView2WebResourceRequestedEventArgs a) {
@@ -427,7 +488,13 @@ sealed class Desk : Form {
                 else a.Response=environment.CreateWebResourceResponse(null,404,"Not Found","");
             };
             web.Navigate(Page);
-        } catch(Exception e) { MessageBox.Show(e.GetBaseException().Message,App.ProductName+" · 无法加载窗口 / Could not load window"); Close(); }
+        } catch(Exception e) {
+            if(!IsDisposed){
+                try { RuntimeBanner.Prompt(this,e.GetBaseException().Message); }
+                catch { MessageBox.Show(e.GetBaseException().Message,App.ProductName+" · 无法加载窗口 / Could not load window"); }
+                Close();
+            }
+        }
     }
     void Post(object data) { if(!IsDisposed && browser.CoreWebView2!=null) browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(data)); }
     void UI(Action work) { if(IsHandleCreated && !IsDisposed) try { BeginInvoke(work); } catch(InvalidOperationException) {} }

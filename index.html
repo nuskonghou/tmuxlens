@@ -3,7 +3,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src 'self' data:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'">
 <title>TmuxLens</title>
 <link rel="stylesheet" href="xterm.css"><link rel="stylesheet" href="katex.css">
-<link rel="stylesheet" href="highlight.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="workspace.css"></head><body>
+<link rel="stylesheet" href="highlight.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="workspace.css"><link rel="stylesheet" href="connection.css"></head><body>
 <section id="start">
   <div class="landing">
     <div class="brand"><img class="logo" src="tmuxlens.png" alt=""><span class="wordmark">Tmux<span>Lens</span></span>
@@ -47,10 +47,12 @@
       <div id="modes" hidden><button id="read" class="on">阅读</button><button id="raw">终端</button></div>
       <button id="showFiles" title="显示或收起远程文件"><span data-i="folder"></span>文件</button>
     </header>
-    <div id="netError" role="alert" hidden></div>
-    <section id="tmuxSetup" class="scroll" hidden></section>
+    <section id="tmuxSetup" class="scroll" aria-live="polite" hidden></section>
     <section id="cluster" class="scroll" hidden></section>
-    <div id="blank"><div class="heroIcon" data-i="terminal"></div><h2 id="blankTitle"></h2><p id="blankText"></p>
+    <div id="blank" class="scroll">
+      <div class="connectionScene" aria-hidden="true"><span class="mascot" id="blankArt"></span></div>
+      <div role="status"><h2 id="blankTitle"></h2><p id="blankText"></p></div>
+      <details id="linkDetails" hidden><summary id="errorLabel"></summary><pre id="netError"></pre></details>
       <div class="blankActions"><button id="make" class="primary"></button><button id="createEmpty" class="outline">新建会话</button></div>
     </div>
     <section id="terminalPanel" hidden>
@@ -100,6 +102,7 @@
 </div>
 <div id="transfer" hidden><div><b id="taskLabel"></b><span class="spacer"></span><button class="icon" id="cancelTransfer" data-i="x" title="取消传输"></button></div><progress id="meter" max="1"></progress><span id="sizeLabel"></span></div>
 <div id="toast" role="status" hidden></div>
+<div id="linkNotice" role="status" hidden><span class="mascot" data-pose="ready" aria-hidden="true"></span><b></b></div>
 <button id="taskNotice" aria-live="polite" hidden><span id="taskNoticeText"></span><b>查看</b><span data-i="arrow"></span></button>
 <div id="drop" hidden><div><span data-i="upload"></span><h2>松开以上传</h2><p id="dropPath"></p></div></div>
 <input type="file" id="picker" multiple hidden>
@@ -132,7 +135,7 @@
 <label>启动程序<select id="launch"><option value="bash">Shell</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
 <p id="createError"></p><button class="primary" id="createBtn" type="submit">创建并打开</button>
 </form></dialog>
-<dialog id="connections"><div class="fileTitle"><b>服务器连接</b><span class="spacer"></span><button class="icon" id="hostClose" data-i="x" title="关闭"></button></div>
+<dialog id="connections" class="linkDialog"><div class="linkHead"><span class="mascot" data-pose="info" aria-hidden="true"></span><b>服务器连接</b><button class="icon" id="hostClose" data-i="x" title="关闭"></button></div>
   <div id="profiles" class="scroll"></div>
   <form id="connectionForm">
     <label>SSH 命令<input id="command" spellcheck="false" required autocomplete="off" placeholder="ssh -p 2222 user@server"></label>
@@ -142,12 +145,14 @@
     <div class="controls"><button class="outline" type="button" id="resetHost">清空</button><button class="primary" id="saveHost">保存并连接</button></div>
   </form>
 </dialog>
-<dialog id="login" aria-labelledby="loginTitle"><form id="loginForm"><div class="fileTitle"><b id="loginTitle"></b><span class="spacer"></span><button type="button" class="icon" id="loginClose" data-i="x" title="取消"></button></div>
+<dialog id="login" class="linkDialog" aria-labelledby="loginTitle" aria-describedby="loginText"><form id="loginForm">
+  <div class="linkHead"><span class="mascot" aria-hidden="true"></span><div><small id="loginStep"></small><b id="loginTitle"></b></div><button type="button" class="icon" id="loginClose" data-i="x" title="取消"></button></div>
   <p id="loginText"></p><pre id="loginDetail" hidden></pre>
   <label id="loginField"><span id="loginLabel"></span><input id="loginInput" type="password" autocomplete="off" spellcheck="false" maxlength="1024"></label>
   <p id="loginError" role="alert"></p><button class="primary" id="loginSubmit" type="submit"></button>
 </form></dialog>
-<dialog id="failure" aria-labelledby="failureTitle"><div class="fileTitle"><b id="failureTitle"></b><span class="spacer"></span><button type="button" class="icon" id="failureClose" data-i="x" title="关闭"></button></div>
+<dialog id="failure" class="linkDialog" aria-labelledby="failureTitle" aria-describedby="failureText">
+  <div class="linkHead"><span class="mascot" aria-hidden="true"></span><div><small id="failureStep"></small><b id="failureTitle"></b></div><button type="button" class="icon" id="failureClose" data-i="x" title="关闭"></button></div>
   <p id="failureText"></p><pre id="failureDetail"></pre><button class="primary" id="failureRetry"></button>
 </dialog>
 <dialog id="tmuxTools"></dialog><dialog id="resourceDetail"></dialog>

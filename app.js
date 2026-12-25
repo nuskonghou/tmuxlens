@@ -48,7 +48,7 @@ const web=window.chrome.webview;
 const pending=new Map(),tabs=[];
 let serial=0,active=null,toastHandle,transfer=null,listingRevision=0,creationServer=null;
 function newServer(name,command){
-  return {name,command,online:false,connecting:false,home:'',machine:'',panes:[],error:'',timer:null,retry:null,
+  return {name,command,online:false,connecting:false,canceled:false,home:'',machine:'',panes:[],error:'',timer:null,retry:null,
     attempts:0,epoch:0,refreshing:false,filter:'all',search:'',opened:new Set(),collapsed:new Set(),searchClosed:new Set(),
     lastTab:null,seen:false,folder:'',parent:'',showHidden:false,adding:false,older:false,clockDelta:0};
 }
@@ -82,6 +82,7 @@ function short(path,server=current){
 }
 function identity(p){return {pane:p.id,token:p.token,command:p.cmd}}
 function invalidate(s){
+  clearLinkNotice(s);
   Cluster.reset(s);
   if(current===s)FilePreview.close();
   clearTimeout(s.timer);clearTimeout(s.retry);s.retry=null;
@@ -99,7 +100,7 @@ function invalidate(s){
 }
 function connect(s,auto=false){
   if(s.connecting||s.online)return;
-  invalidate(s);s.connecting=true;s.error='';if(!auto)s.attempts=0;
+  invalidate(s);s.connecting=true;s.canceled=false;s.error='';if(!auto)s.attempts=0;
   // Reconnect in the background only with known answers. Never pop up a sign-in unasked.
   web.postMessage({type:'connect',cluster:s.name,command:s.command,quiet:auto&&s.seen});
   watchConnection(s);
@@ -118,7 +119,7 @@ function offline(s,message,python=''){
   // Only a dropped connection comes back by itself. A new one that fails says so at once.
   const first=!s.online&&!s.attempts;
   const retry=!first&&!/permission denied|host key verification failed|REMOTE HOST IDENTIFICATION HAS CHANGED|expiredtoken|需要重新登录|sign in again/i.test(message);
-  invalidate(s);s.error=message;
+  invalidate(s);s.error=python?message+'\n'+python:message;
   if(retry&&s.attempts<3){
     s.attempts++;
     s.retry=setTimeout(()=>connect(s,true),3000*s.attempts);
@@ -154,6 +155,7 @@ web.addEventListener('message',({data:packet})=>{
   }
   if(m.ready&&s){
     if(!s.connecting)return;
+    const restored=!!s.attempts;
     clearTimeout(s.timer);s.online=s.seen=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
     s.folder=s.home;s.parent=s.home;
     s.tmux=m.tmux!==false;s.slurm=!!m.slurm;
@@ -163,6 +165,7 @@ web.addEventListener('message',({data:packet})=>{
     if(current===s)activate(active,s);else renderServer();
     if(s.slurm)Cluster.load(s);
     if(m.notice)notify(s.name+' · tmux · '+m.notice,8000);
+    else if(s.tmux&&$('blank').hidden)showLinkNotice(s,(restored?tr('已重新连接 ','Reconnected to '):tr('已连接 ','Connected to '))+s.name);
     return;
   }
   if(m.task&&s){Tasks.receive(s,m.task);return}
@@ -196,7 +199,6 @@ function renderServer(){
   $('relink').hidden=s.online||s.connecting;
   $('sidebar').classList.toggle('offline',!s.online);
   $('new').disabled=$('showFiles').disabled=$('refresh').disabled=!s.online;
-  $('netError').hidden=!s.error;$('netError').textContent=s.error+(s.retry?tr(' · 稍后自动重连',' · Retrying shortly'):'');
   $('addTab').disabled=$('new').disabled=!s.online||s.adding||!s.tmux;
   $('manageSessions').disabled=!s.online||!s.tmux;
   $('addTab').title=$('new').title=tr('在 ','New tmux session on ')+s.name+tr(' 新建 tmux 会话 · Ctrl+T',' · Ctrl+T');
@@ -205,8 +207,7 @@ function renderServer(){
   $('blank').hidden=!!active&&s.online&&!active.missing;
   $('findToggle').hidden=!$('blank').hidden||!!active?.raw;
   if(!$('blank').hidden){
-    $('blankTitle').textContent=s.connecting?tr('正在连接 ','Connecting to ')+s.name:!s.online?s.name+tr(' 已断开',' disconnected'):active?.missing?tr('原窗格已结束或计算节点已变化','The pane ended or the host changed'):tr('打开 ','Open ')+s.name+tr(' 的终端',' terminal');
-    $('blankText').textContent=s.connecting?tr('可以先切到其他标签，连接会在后台继续。','You can switch tabs while the connection opens.'):!s.online?tr('连接成功后可以继续使用已打开的标签。','Reconnect to resume your open tabs.'):active?.missing?tr('请在左侧选择其他窗格，或关闭此标签。','Choose another pane on the left or close this tab.'):tr('点左侧已有窗格打开标签，或新开一个终端。','Select a pane on the left or start a new terminal.');
+    paintConnection(s,active?.missing);
     $('make').textContent=s.online?(s.adding?tr('正在新建终端…','Starting a terminal…'):tr('新开终端','New terminal')):s.connecting?tr('取消连接','Cancel connection'):tr('重新连接','Reconnect');
     $('make').disabled=s.adding||s.online&&!s.tmux;$('createEmpty').hidden=!s.online||!s.tmux;
   }
@@ -217,18 +218,21 @@ function renderServer(){
   updateTitle();drawTabs();drawList();Cluster.paint();paintSetup(s);
 }
 function paintSetup(s){
-  const box=$('tmuxSetup');
-  box.hidden=!s.online||s.tmux;
-  box.replaceChildren();
-  if(box.hidden)return;
+  const area=$('tmuxSetup');
+  area.hidden=!s.online||s.tmux;
+  area.replaceChildren();
+  if(area.hidden)return;
   $('blank').hidden=true;
   const state=s.setup,offer=state.offer;
   const target=s.name===s.machine?s.name:s.name+' ('+s.machine+')';
-  box.classList.toggle('standalone',$('cluster').hidden);
-  box.classList.toggle('collapsed',state.skipped);
+  area.classList.toggle('standalone',$('cluster').hidden);
+  area.classList.toggle('collapsed',state.skipped);
+  const card=el('div','setupCard'),art=el('span','mascot'),box=el('div','setupBody');
+  art.dataset.pose=setupPose(state);art.setAttribute('aria-hidden','true');
+  card.append(art,box);area.append(card);
   const toggle=()=>{state.skipped=!state.skipped;paintSetup(s)};
   if(state.busy){
-    box.append(el('b','',state.busy==='install'?tr('正在安装 tmux…','Installing tmux…'):tr('正在检测 tmux…','Checking for tmux…')),
+    box.append(el('b','pendingLink',state.busy==='install'?tr('正在安装 tmux','Installing tmux'):tr('正在检测 tmux','Checking for tmux')),
       el('p','',target+tr(' · 请保持连接，可以切换到其他服务器。',' · Stay connected. You can switch to another server.')));
     return;
   }
@@ -237,7 +241,8 @@ function paintSetup(s){
       textButton(tr('设置会话','Set up sessions'),toggle,'outline'));
     return;
   }
-  box.append(el('b','',target+tr(' 上未找到 tmux',' needs tmux')));
+  box.append(el('small','setupHost',tr('SSH 已连接 · ','SSH connected · ')+target),
+    el('b','',tr('未检测到 tmux','tmux not found')));
   const actions=el('div','setupActions');
   if(offer){
     box.append(el('p','',tr('tmux 让会话在断开连接后继续运行。','tmux keeps sessions running after you disconnect. ')+(offer.download
@@ -270,10 +275,7 @@ async function checkSetup(s,install){
     const result=await request({type:'call',cluster:s.name,...msg},s,install?210000:20000);
     if(epoch!==s.epoch)return;
     s.tmux=result.tmux;state.offer=result.setup;state.message=result.message;
-    if(s.tmux){
-      syncPanes(s,result.panes);
-      notify(s.name+tr(' 的会话已就绪，点 + 即可新建。',' is ready. Select + to start a session.'));
-    }
+    if(s.tmux)syncPanes(s,result.panes);
   }catch(e){
     if(epoch!==s.epoch)return;
     state.message=errorMessage(e);state.offer=null;
@@ -281,6 +283,11 @@ async function checkSetup(s,install){
     if(epoch===s.epoch){
       state.busy=false;
       if(s===current)renderServer();else drawTabs();
+      if(s.tmux){
+        const ready=s.name+tr(' 的会话已就绪，点 + 即可新建。',' is ready. Select + to start a session.');
+        if(s!==current)notify(ready);
+        else if($('blank').hidden)showLinkNotice(s,ready);
+      }
     }
   }
 }
@@ -503,6 +510,7 @@ function saveTab(){
   active.rev++;active.loading=false;
 }
 function activate(tab,server=tab?.server){
+  if(current!==server||active!==tab)clearLinkNotice(current);
   if($('resourceDetail').open)$('resourceDetail').close();
   FilePreview.close();
   saveTab();ConsolePane.stop();listingRevision++;
