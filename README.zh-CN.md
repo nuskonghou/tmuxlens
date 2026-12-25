@@ -1,4 +1,4 @@
-# <img src="tmuxlens.png" alt="" width="40" height="40"> <img src="docs/wordmark.svg" alt="TmuxLens" width="154" height="40">
+# <img src="tmuxlens.png" alt="" width="40" height="40"> <img src="docs/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
 [English](README.md) · 简体中文
 

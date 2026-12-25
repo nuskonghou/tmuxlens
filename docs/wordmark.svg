@@ -1,8 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="154" height="40" viewBox="0 0 154 40" role="img" aria-label="TmuxLens">
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="40" viewBox="0 0 96 40" role="img" aria-label="TmuxLens">
   <style>
-    text { fill: #005537; font: 700 31px 'Segoe UI', Arial, sans-serif; letter-spacing: -1px }
-    tspan { fill: #e45818 }
-    @media (prefers-color-scheme: dark) { text { fill: #61e89e } tspan { fill: #fb792e } }
+    text { fill: #005537; font: 750 24px 'Segoe UI', Arial, sans-serif; letter-spacing: -1px }
+    .prompt { fill: #138b67 }
+    .lens { fill: #e45818 }
+    @media (prefers-color-scheme: dark) {
+      text { fill: #61e89e }
+      .prompt { fill: #44c996 }
+      .lens { fill: #fb792e }
+    }
   </style>
-  <text x="1" y="31" textLength="151" lengthAdjust="spacingAndGlyphs">Tmux<tspan>Lens</tspan></text>
+  <text x="0" y="18" textLength="59" lengthAdjust="spacingAndGlyphs">Tmux</text>
+  <path class="prompt" transform="translate(2 26.5) scale(2.5)" d="M0 0H2V1H3V2H4V3H3V4H2V5H0V4H1V3H2V2H1V1H0Z M6 4H13.5V5H6Z"/>
+  <path class="lens" transform="translate(42.2 22.5) scale(1.68)" fill-rule="evenodd" d="M0 0h2.4v8H7v2H0z M9 3h5v1h1v3h-5v1.3h5V10H9V9H8V4h1z M10 4.6V6h3V4.6z M16.2 3h2v1h1V3h3v1h1v6H21V5h-2.6v5h-2.2z M25.5 3H32v1.8h-5.3v1h4.2v1H32V9h-1.2v1h-6.3V8.2h5.2v-1h-4.2v-1h-1V4h1z"/>
 </svg>
