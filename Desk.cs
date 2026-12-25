@@ -200,6 +200,7 @@ sealed class Desk : Form {
                 if(name.EndsWith(".js"))assets[name]="text/javascript; charset=utf-8";
                 if(name.EndsWith(".css"))assets[name]="text/css; charset=utf-8";
                 if(name.EndsWith(".woff2"))assets[name]="font/woff2";
+                if(name=="tmuxlens.png")assets[name]="image/png";
             }
             web.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             web.WebResourceRequested+=delegate(object s,CoreWebView2WebResourceRequestedEventArgs a) {

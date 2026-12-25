@@ -36,7 +36,7 @@ foreach ($file in @(
     $webAssets[[IO.Path]::GetFileName($file)] = $file
 }
 $page = Get-Content -LiteralPath 'index.html' -Raw -Encoding UTF8
-foreach ($match in [regex]::Matches($page, '<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"')) {
+foreach ($match in [regex]::Matches($page, '<(?:script|link|img)\b[^>]*?(?:src|href)="([^"]+)"')) {
     $name = $match.Groups[1].Value
     if (-not $webAssets.Contains($name)) { throw "Unregistered page resource: $name" }
 }

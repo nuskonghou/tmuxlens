@@ -4,7 +4,7 @@
 const I18n=(()=>{
   const english={
     "连接远程服务器": "Connect to a server",
-    "输入平时用的 SSH 命令，或选择已保存的服务器，接着上次的工作。": "Enter your usual SSH command or pick a saved server to resume your work.",
+    "使用 SSH 命令或已保存的连接，打开远程会话与集群看板。": "Use an SSH command or a saved connection to access remote sessions and cluster resources.",
     "ssh my-server 或 ssh user@host": "ssh my-server or ssh user@host",
     "SSH 命令": "SSH command",
     "连接": "Connect",

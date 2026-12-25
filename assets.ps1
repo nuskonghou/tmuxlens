@@ -1,4 +1,5 @@
 $webAssets = [ordered]@{
+    'tmuxlens.png'='tmuxlens.png'
     'locale.js'='locale.js'
     'app.js'='app.js'
     'workspace.js'='workspace.js'

@@ -9,7 +9,6 @@ const icons={
   source:'M8 6l-6 6 6 6m8-12 6 6-6 6M14 4l-4 16',
   doc:'M4 3h12l4 4v14H4zM15 3v5h5M8 12h8M8 16h6',
   keyboard:'M2 5h20v14H2zM5 9h1m3 0h1m3 0h1m3 0h1M5 12h1m3 0h1m3 0h1m3 0h1M8 15h8',
-  logo:'M4 6l6 6-6 6M13 18h7',
   server:'M4 3h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm0 11h16a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1zM7 6.5h1M7 17.5h1',
   arrow:'M4 12h16m-6-6 6 6-6 6',up:'M12 20V4m-6 6 6-6 6 6',down:'M12 4v16m-6-6 6 6 6-6',
   lock:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3m-4 4v3',
@@ -30,12 +29,11 @@ const icons={
 function icon(name) {
   const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox','0 0 24 24');svg.setAttribute('fill','none');
-  svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width',name==='logo'?'2.4':'1.75');
+  svg.setAttribute('stroke','currentColor');svg.setAttribute('stroke-width','1.75');
   svg.setAttribute('stroke-linecap','round');svg.setAttribute('stroke-linejoin','round');
   const path=document.createElementNS(svg.namespaceURI,'path');path.setAttribute('d',icons[name]);svg.append(path);return svg;
 }
 document.querySelectorAll('[data-i]').forEach(el=>el.append(icon(el.dataset.i)));
-document.querySelectorAll('.logo').forEach(el=>el.append(icon('logo')));
 function el(tag,cls,text){
   const node=document.createElement(tag);
   if(cls)node.className=cls;

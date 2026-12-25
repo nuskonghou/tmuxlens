@@ -1,31 +1,37 @@
-# TmuxLens
+# <img src="tmuxlens.png" alt="" width="40" height="40"> TmuxLens
 
 English · [简体中文](README.zh-CN.md)
 
-**One place for remote coding agents and GPU jobs.**
+**One workspace for remote coding agents and GPU jobs**
 
-When projects span several servers, even a quick follow-up can mean another SSH login, a hunt for the right conversation, and a separate terminal to check the queue.
+TmuxLens is a lightweight desktop app for remote development and research. Work with Codex and Claude Code in natural language and manage projects across servers in a single window.
 
-TmuxLens puts Codex, Claude Code, remote files, and GPU jobs in one lightweight app. Connect once per server and switch projects with a tab. Your work stays on the server when you close your laptop.
+Use no-code controls to manage sessions, monitor cluster resources, and transfer files in both directions. Switch to the terminal whenever a command or prompt needs your attention.
 
-![Switching between remote Codex and Claude Code sessions. Sample data.](docs/workspace.png)
+## Cluster resource monitoring
 
-- **Switch projects without logging in again.** Name your tabs, pick up a conversation, and work out the next steps with your agent. Switch to the terminal whenever you need direct control.
-- **Share files right in the conversation.** Drop in a config or paste a screenshot. Preview code and reports alongside the agent’s reply, with tables and formulas formatted for reading.
-- **Come back to your work.** Select a saved server and reopen your session. You can start, find, and switch sessions without memorizing tmux commands.
+Track Slurm queues, inspect node status, and view GPU allocations by model alongside CPU and memory assignments. The dashboard updates about once a minute and supports manual refresh.
+
+![Cluster overview and GPU allocation by node. Sample data.](docs/cluster.png)
+
+Open **My jobs** to check progress or see why a job is pending. Return to the conversation to ask an authorized agent to submit or adjust a job. The dashboard is read-only. Slurm handles scheduling.
+
+## Agent sessions across servers
+
+Connect over SSH and select **+** to start a session, or reopen one from the sidebar. Tabs on the same server share a connection. Switch projects without repeated logins or memorizing tmux commands.
+
+![Remote Codex and Claude Code sessions in tabs. Sample data.](docs/workspace.png)
+
+- **Natural language interaction.** Discuss changes, assign tasks, and review results with your agents. Read Markdown tables, formulas, and expandable command logs.
+- **Two-way file transfers.** Drag files into a conversation, paste screenshots, and download results. Preview remote code, documents, and images in place.
+- **Persistent sessions.** Remote processes can keep running when the app closes or the network disconnects. Reconnect and select the original session to resume.
 
 <details>
-<summary>See files alongside a conversation</summary>
+<summary>View the remote file panel</summary>
 
-![The remote file browser and an agent conversation side by side. Sample data.](docs/files.png)
+![Agent conversation and remote files side by side. Sample data.](docs/files.png)
 
 </details>
-
-## Check the queue while you plan
-
-See which jobs are running, why others are waiting, and how many GPUs are allocated on each node. Return to the conversation to ask your agent to submit a job or adjust an experiment. The dashboard is read-only. Slurm handles scheduling. Sessions and files also work on servers without Slurm.
-
-![GPU allocations by model and node. Sample data.](docs/cluster.png)
 
 ## Get started
 
@@ -33,7 +39,7 @@ See which jobs are running, why others are waiting, and how many GPUs are alloca
 
 Download `TmuxLens-v0.1.0-win-x64.zip` from **Releases**, extract it, and run `TmuxLens.exe`. This preview is unsigned. You can also [build from source](#build-and-test).
 
-1. **Enter your usual SSH command**, such as `ssh my-server`. Choose English or 中文 on the start screen.
+1. **Connect to a saved server** or enter an SSH command such as `ssh my-server`. Choose English or 中文 on the start screen.
 2. **TmuxLens checks for tmux.** If it’s missing on a supported host, review the command and confirm installation. You can also skip setup and use files or the cluster dashboard.
 3. **Open an existing session** or use **+** to pick a folder and start Codex, Claude Code, or a shell. Add another server whenever you need it.
 
