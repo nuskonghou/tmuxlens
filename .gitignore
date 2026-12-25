@@ -10,6 +10,11 @@ __pycache__/
 # Local data and credentials
 .ssh/
 connections.json
+connections.json.*
+*[sS][sS][hH][-_][cC][oO][nN][fF][iI][gG].txt
+known_hosts
+known_hosts.old
+authorized_keys
 *.pem
 *.ppk
 *.part
@@ -17,7 +22,11 @@ connections.json
 .env
 .env.*
 id_rsa
+id_dsa
+id_ecdsa
+id_ecdsa_sk
 id_ed25519
+id_ed25519_sk
 *.key
 *.pfx
 *.p12
