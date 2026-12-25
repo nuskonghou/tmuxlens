@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="154" height="40" viewBox="0 0 154 40" role="img" aria-label="TmuxLens">
+  <style>
+    text { fill: #005537; font: 700 31px 'Segoe UI', Arial, sans-serif; letter-spacing: -1px }
+    tspan { fill: #e45818 }
+    @media (prefers-color-scheme: dark) { text { fill: #61e89e } tspan { fill: #fb792e } }
+  </style>
+  <text x="1" y="31" textLength="151" lengthAdjust="spacingAndGlyphs">Tmux<tspan>Lens</tspan></text>
+</svg>
