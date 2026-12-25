@@ -1,0 +1,148 @@
+<!doctype html><html lang="zh-CN"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'; img-src data:; connect-src 'none'; form-action 'none'; frame-src 'none'; base-uri 'none'">
+<title>PaneDesk</title>
+<link rel="stylesheet" href="xterm.css"><link rel="stylesheet" href="katex.css">
+<link rel="stylesheet" href="highlight.css"><link rel="stylesheet" href="style.css"><link rel="stylesheet" href="preview.css"><link rel="stylesheet" href="workspace.css"></head><body>
+<section id="start">
+  <div class="landing">
+    <div class="brand"><span class="logo"></span>PaneDesk
+      <div id="language" role="group" aria-label="语言 / Language">
+        <button type="button" lang="zh-CN" data-locale="zh">中文</button>
+        <button type="button" lang="en" data-locale="en">English</button>
+      </div>
+    </div>
+    <h1>连接远程工作区</h1>
+    <p>使用本机 SSH 配置，打开 tmux 会话和 Slurm 看板。</p>
+    <form id="quickHost"><span data-i="terminal"></span><input id="quickCommand" required spellcheck="false" autocomplete="off" placeholder="ssh my-server 或 ssh user@host" aria-label="SSH 命令"><button class="primary">连接 <span data-i="arrow"></span></button></form>
+    <div class="savedRow"><b>我的服务器</b><button id="manageHosts">管理服务器</button></div>
+    <div id="hostCards" class="hostCards scroll"></div>
+    <button class="outline" id="both" hidden></button>
+  </div>
+  <div class="credits"><span data-i="lock"></span>通过本机 OpenSSH 连接 <button id="about">组件许可</button></div>
+</section>
+<div id="shell" hidden>
+  <aside id="sidebar">
+    <div class="brand"><span class="logo"></span>PaneDesk<button class="icon" data-i="exit" id="disconnect" title="断开当前服务器"></button></div>
+    <div class="hostLine"><div class="clusterBar" id="hosts"></div><button id="hostTools" data-i="plus" class="icon" title="添加或管理 SSH 连接"></button></div>
+    <button id="overview" hidden><span data-i="chart"></span><b>集群看板</b><span id="quickJobs"></span></button>
+    <button id="manageSessions" title="管理会话、窗口和窗格"><span data-i="terminal"></span>tmux 会话<span class="spacer"></span><span data-i="more"></span></button>
+    <div class="search"><span data-i="search"></span><input id="filter" placeholder="搜索会话" title="搜索会话、程序或目录" aria-label="搜索会话、程序或目录" spellcheck="false"><button class="icon" id="refresh" data-i="reload" title="刷新会话"></button></div>
+    <div id="filters"><button data-filter="all" class="on">全部</button><button data-filter="Codex">Codex</button><button data-filter="Claude">Claude</button></div>
+    <div class="smallHead"><span id="count"></span><button class="icon" id="new" data-i="plus" title="新建 tmux 会话"></button></div>
+    <div id="sessions" class="scroll"></div>
+    <div id="status"><i class="dot"></i><span id="machine"></span><button id="relink" hidden>重连</button><button id="keysHelp" class="icon" data-i="keyboard" title="快捷键 · Ctrl+/" aria-label="快捷键"></button></div>
+  </aside>
+  <main>
+    <nav id="tabbar">
+      <button class="icon" data-i="panel" id="fold" title="展开或收起侧栏"></button>
+      <div id="tabs" role="tablist" aria-label="已打开的终端"></div>
+      <button class="icon" id="addTab" data-i="plus" title="新建 tmux 会话 · Ctrl+T"></button>
+      <button id="tabMenu" title="查找已打开的标签 · Ctrl+Shift+P" hidden><span id="readyCount" hidden></span><span id="tabCount"></span><span data-i="caret"></span></button>
+    </nav>
+    <header>
+      <div id="head"><b id="paneTitle">选择会话</b><span id="path"></span></div>
+      <span id="taskState" hidden></span>
+      <button id="findToggle" class="icon" data-i="search" hidden title="查找已加载的对话 · Ctrl+F"></button>
+      <div id="modes" hidden><button id="read" class="on">阅读</button><button id="raw">终端</button></div>
+      <button id="showFiles" title="显示或收起远程文件"><span data-i="folder"></span>文件</button>
+    </header>
+    <div id="netError" hidden></div>
+    <section id="cluster" class="scroll" hidden></section>
+    <div id="blank"><div class="heroIcon" data-i="terminal"></div><h2 id="blankTitle"></h2><p id="blankText"></p>
+      <div class="blankActions"><button id="make" class="primary"></button><button id="createEmpty" class="outline">新建会话</button></div>
+    </div>
+    <section id="terminalPanel" hidden>
+      <div id="terminalScroll"><div id="terminalHost"></div></div>
+      <div id="termFooter"><span class="termLight"></span><span id="termState">正在连接终端…</span><span class="spacer"></span>
+        <button id="termFit" title="仅在本地调整字号，保留远端窗口尺寸" hidden>适应宽度</button>
+        <button id="insertFile" hidden title="将已上传文件的路径粘贴进终端">插入路径</button>
+        <button id="termAttach" title="上传文件"><span data-i="upload"></span>上传</button>
+        <button id="termCopy" title="复制所选文字 · Ctrl+C">复制</button>
+        <button id="termPaste" title="粘贴文本 · Ctrl+V">粘贴</button>
+      </div>
+    </section>
+    <section id="stage" hidden>
+      <div id="findBar" hidden>
+        <span data-i="search"></span><input id="findText" placeholder="查找已加载的对话" aria-label="查找已加载的对话" spellcheck="false" maxlength="200">
+        <span id="findCount"></span>
+        <button id="findUp" data-i="up" class="icon" title="上一处 · Shift+Enter"></button>
+        <button id="findDown" data-i="down" class="icon" title="下一处 · Enter"></button>
+        <button id="findClose" data-i="x" class="icon" title="关闭查找 · Esc"></button>
+      </div>
+      <div id="transcript" class="scroll">
+        <div id="paper"><button id="earlier">加载更多历史</button><div id="output"></div></div>
+      </div>
+      <div id="jumpWrap"><button id="latest" hidden><span data-i="down"></span>回到底部</button></div>
+      <div id="bottom">
+        <div id="keys"><span id="kind"></span><span id="live"></span><span class="spacer"></span>
+          <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="Up">↑</button><button data-key="Down">↓</button><button data-key="Left">←</button><button data-key="Right">→</button><button data-key="Enter" title="直接向窗格发送回车">↵</button><button data-key="C-c" title="向当前窗格发送 Ctrl+C">Ctrl+C</button>
+        </div>
+        <div id="composer">
+          <textarea id="draft" rows="2" spellcheck="false" placeholder="输入消息，或拖入文件、粘贴截图…"></textarea>
+          <div class="toolbar"><button id="attach" class="icon" data-i="clip" title="上传文件并插入远程路径"></button><span id="destination"></span><span class="spacer"></span>
+          <button id="pasteOnly" title="仅将文字贴入远程输入框">仅粘贴</button>
+          <button id="send" class="primary">发送 <span data-i="up"></span></button></div>
+        </div>
+        <div class="hint" id="hint"></div>
+      </div>
+    </section>
+  </main>
+  <aside id="files" hidden>
+    <div class="fileTitle"><b>远程文件</b><span class="spacer"></span><button class="icon" id="refreshFiles" data-i="reload" title="刷新文件列表"></button><button class="icon" id="closeFiles" data-i="x" title="关闭文件列表"></button></div>
+    <div class="dirbar"><button class="icon" id="parent" data-i="up" title="上级目录"></button><input id="directory" spellcheck="false" title="输入远程目录并回车"></div>
+    <div class="fileOps"><button id="here">窗格目录</button><button id="dotfiles">显示隐藏文件</button></div>
+    <div class="previewHint" title="图片、TXT、Python 和 Markdown 支持只读预览。其他格式点击文件名下载。">点击文件名预览，或点 <span data-i="download"></span> 下载</div>
+    <div id="entries" class="scroll"></div>
+    <button class="outline" id="upload"><span data-i="upload"></span>上传到此目录</button>
+  </aside>
+</div>
+<div id="transfer" hidden><div><b id="taskLabel"></b><span class="spacer"></span><button class="icon" id="cancelTransfer" data-i="x" title="取消传输"></button></div><progress id="meter" max="1"></progress><span id="sizeLabel"></span></div>
+<div id="toast" role="status" hidden></div>
+<button id="taskNotice" aria-live="polite" hidden><span id="taskNoticeText"></span><b>查看</b><span data-i="arrow"></span></button>
+<div id="drop" hidden><div><span data-i="upload"></span><h2>松开以上传</h2><p id="dropPath"></p></div></div>
+<input type="file" id="picker" multiple hidden>
+<dialog id="shortcuts" aria-labelledby="shortcutHeading">
+  <div class="fileTitle"><b id="shortcutHeading">常用快捷键</b><span class="spacer"></span><button class="icon" id="closeKeys" data-i="x" title="关闭"></button></div>
+  <div class="keyRow">新建 tmux 会话 <kbd>Ctrl + T</kbd></div>
+  <div class="keyRow">在当前会话新开 Bash <kbd>Ctrl + D</kbd></div>
+  <div class="keyRow">关闭标签，保留远端会话 <kbd>Ctrl + W</kbd></div>
+  <div class="keyRow">下一个标签，在看板返回最近终端 <kbd>Ctrl + Tab</kbd></div>
+  <div class="keyRow">上一个标签 <kbd>Ctrl + Shift + Tab</kbd></div>
+  <div class="keyRow">向左 / 向右切换标签 <kbd>Ctrl + PgUp / PgDn</kbd></div>
+  <div class="keyRow">跳到指定标签 <kbd>Ctrl + Alt + 1–9</kbd></div>
+  <div class="keyRow">查找标签 <kbd>Ctrl + Shift + P</kbd></div>
+  <div class="keyRow">查找对话、作业或节点 <kbd>Ctrl + F</kbd></div>
+  <div class="keyRow">复制选中文字 / 粘贴 <kbd>Ctrl + C / V</kbd></div>
+  <div class="keyRow">无选区时中断当前命令 <kbd>Ctrl + C</kbd></div>
+  <div class="keyRow">显示快捷键 <kbd>Ctrl + /</kbd></div>
+</dialog>
+<dialog id="switcher">
+  <div class="switchHead"><span data-i="search"></span><input id="tabQuery" spellcheck="false" placeholder="查找标签、服务器或目录" aria-label="查找已打开的标签"><button class="icon" id="switchClose" data-i="x" title="关闭"></button></div>
+  <div id="tabChoices" class="scroll" role="listbox"></div>
+  <div class="switchHint">↑ ↓ 选择　·　Enter 打开　·　Esc 取消</div>
+</dialog>
+<dialog id="naming"><form id="renameForm"><div class="fileTitle"><b>重命名标签</b><span class="spacer"></span><button type="button" class="icon" id="cancelName" data-i="x" title="取消"></button></div>
+<label>标签名仅在本窗口生效，留空恢复会话名<input id="tabLabel" spellcheck="false" maxlength="60" autocomplete="off"></label>
+<button class="primary" type="submit">保存</button></form></dialog>
+<dialog id="creation"><form id="newForm"><div class="fileTitle"><b>新建 tmux 会话</b><span id="createHost" class="clusterLabel"></span><span class="spacer"></span><button type="button" class="icon" id="dismiss" data-i="x" title="关闭"></button></div>
+<label>会话名称<input id="sessionName" placeholder="例如 project-dev" required maxlength="60"></label>
+<label>工作目录<input id="cwd" value="~" required></label>
+<label>启动程序<select id="launch"><option value="bash">Shell</option><option value="codex">Codex</option><option value="claude">Claude Code</option></select></label>
+<p id="createError"></p><button class="primary" id="createBtn" type="submit">创建并打开</button>
+</form></dialog>
+<dialog id="connections"><div class="fileTitle"><b>服务器连接</b><span class="spacer"></span><button class="icon" id="hostClose" data-i="x" title="关闭"></button></div>
+  <div id="profiles" class="scroll"></div>
+  <form id="connectionForm">
+    <label>SSH 命令<input id="command" spellcheck="false" required autocomplete="off" placeholder="ssh -p 2222 user@server"></label>
+    <label>显示名称<input id="alias" spellcheck="false" maxlength="28" placeholder="留空时使用主机名"></label>
+    <p class="note">使用本机 OpenSSH，支持别名、-p、-l、-J、-i。请先在本机确认主机指纹并配置免交互登录。只在本机保存名称和命令。</p>
+    <div id="profileError" role="alert"></div>
+    <div class="controls"><button class="outline" type="button" id="resetHost">清空</button><button class="primary" id="saveHost">保存并连接</button></div>
+  </form>
+</dialog>
+<dialog id="tmuxTools"></dialog><dialog id="resourceDetail"></dialog>
+<script src="locale.js"></script>
+<script src="marked.js"></script><script src="purify.js"></script><script src="highlight.js"></script>
+<script src="katex.js"></script><script src="xterm.js"></script><script src="unicode.js"></script>
+<script src="reading.js"></script><script src="terminal.js"></script><script src="app.js"></script><script src="navigation.js"></script><script src="tasks.js"></script><script src="preview.js"></script><script src="cluster.js"></script><script src="workspace.js"></script></body></html>

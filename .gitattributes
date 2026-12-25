@@ -1,0 +1,7 @@
+* text=auto eol=lf
+*.dll binary
+*.woff2 binary
+*.png binary
+*.ico binary
+deps/** -text -diff linguist-vendored
+wv/** -text -diff linguist-vendored

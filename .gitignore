@@ -1,0 +1,28 @@
+# Root build outputs. The dist directories in deps are runtime dependencies.
+/dist/
+/PaneDesk.exe
+/licenses.txt
+/*.zip
+*.pdb
+*.pyc
+__pycache__/
+
+# Local data and credentials
+.ssh/
+connections.json
+*.pem
+*.ppk
+*.part
+*.log
+.env
+.env.*
+id_rsa
+id_ed25519
+*.key
+*.pfx
+*.p12
+*.pub
+*.sqlite*
+.vs/
+Thumbs.db
+Desktop.ini
