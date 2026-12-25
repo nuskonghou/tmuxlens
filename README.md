@@ -2,44 +2,30 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**Plan, run, and review experiments with your remote coding agents.**
+**One place for remote coding agents and GPU jobs.**
 
-Your training run needs eight GPUs. Two are free. What could you test while you wait? Ask the agent that wrote the training script, agree on a plan, and have it launch a smaller run.
+When projects span several servers, even a quick follow-up can mean another SSH login, a hunt for the right conversation, and a separate terminal to check the queue.
 
-TmuxLens brings Codex, Claude Code, and your GPU clusters into one lightweight workspace. Work with agents across servers, check the queue and logs, then pick up the same conversation to decide what to run next.
+TmuxLens puts Codex, Claude Code, remote files, and GPU jobs in one lightweight app. Connect once per server and switch projects with a tab. Your work stays on the server when you close your laptop.
 
-![Discussing a two-GPU test with Codex and asking it to submit the agreed run. Sample data.](docs/plan.png)
+![Switching between remote Codex and Claude Code sessions. Sample data.](docs/workspace.png)
 
-## One experiment, several agents
-
-**Split the work.** Ask Codex to launch three training runs and record the job IDs. On another server, have Claude Code prepare the evaluation script. Their sessions stay on the servers, so you can close your laptop and pick up where you left off.
+- **Switch projects without logging in again.** Name your tabs, pick up a conversation, and work out the next steps with your agent. Switch to the terminal whenever you need direct control.
+- **Share files right in the conversation.** Drop in a config or paste a screenshot. Preview code and reports alongside the agent’s reply, with tables and formulas formatted for reading.
+- **Come back to your work.** Select a saved server and reopen your session. You can start, find, and switch sessions without memorizing tmux commands.
 
 <details>
-<summary>See the three runs and job IDs from Codex</summary>
+<summary>See files alongside a conversation</summary>
 
-![Codex returns the GPU requests and job IDs. Sample data.](docs/workspace.png)
+![The remote file browser and an agent conversation side by side. Sample data.](docs/files.png)
 
 </details>
 
-**Check what actually started.** Codex says all three runs are submitted. Open **My jobs**. Two are running and job 4814 is waiting for eight GPUs. Check which nodes have spare capacity before planning a smaller test.
+## Check the queue while you plan
 
-![Two running jobs, one pending job, and GPU allocations by node. Sample data.](docs/cluster.png)
+See which jobs are running, why others are waiting, and how many GPUs are allocated on each node. Return to the conversation to ask your agent to submit a job or adjust an experiment. The dashboard is read-only. Slurm handles scheduling. Sessions and files also work on servers without Slurm.
 
-<details>
-<summary>See why job 4814 is still queued</summary>
-
-![My jobs shows 4812 and 4813 running and 4814 waiting for resources. Sample data.](docs/jobs.png)
-
-</details>
-
-**Change the plan together.** Keep the eight-GPU job queued. Ask Codex to submit a separate 200-step run on two GPUs to check the data pipeline. Share the logs with Claude Code and ask what the loss curve suggests for your next run.
-
-## Everyday tools
-
-- **Work across servers.** Keep a tab for each conversation. Indicators help you spot agents that are working, have replied, or may need your input.
-- **Share context.** Drop in a config, paste a screenshot, and preview remote code and experiment notes alongside the conversation.
-- **Review results.** Read tables and formulas, expand command logs, or switch to the terminal when you want direct control.
-- **Check cluster capacity.** Filter nodes by GPU model and available capacity, inspect your jobs, and browse the full queue. The dashboard is read-only. An authorized remote agent can submit or change jobs, and the cluster scheduler assigns resources.
+![GPU allocations by model and node. Sample data.](docs/cluster.png)
 
 ## Get started
 
@@ -48,20 +34,22 @@ TmuxLens brings Codex, Claude Code, and your GPU clusters into one lightweight w
 Download `TmuxLens-v0.1.0-win-x64.zip` from **Releases**, extract it, and run `TmuxLens.exe`. This preview is unsigned. You can also [build from source](#build-and-test).
 
 1. **Enter your usual SSH command**, such as `ssh my-server`. Choose English or 中文 on the start screen.
-2. **Open an existing session** or use **+** to pick a folder and start Codex, Claude Code, or a shell. Add another server whenever you need it.
-3. **Open Cluster** on a host with Slurm. Sessions and file transfers also work on servers without Slurm.
+2. **TmuxLens checks for tmux.** If it’s missing on a supported host, review the command and confirm installation. You can also skip setup and use files or the cluster dashboard.
+3. **Open an existing session** or use **+** to pick a folder and start Codex, Claude Code, or a shell. Add another server whenever you need it.
 
 <details>
 <summary>Requirements and first connection</summary>
 
-On Windows x64, you need .NET Framework 4.8, the Microsoft Edge WebView2 Runtime, and OpenSSH. The remote Linux host needs `python3` and `tmux`. We recommend Python 3.9+ and tmux 3.2+. To use an agent, install it and sign in on the remote host first.
+On Windows x64, you need .NET Framework 4.8, the Microsoft Edge WebView2 Runtime, and OpenSSH. The remote Linux host needs `python3`. Persistent sessions also require `tmux`. We recommend Python 3.9+ and tmux 3.2+. To use an agent, install it and sign in on the remote host first.
 
 In PowerShell, replace `my-server` with your SSH alias. Verify the host fingerprint on first login and configure a key or ssh-agent. Exit the remote shell before running the second command to check that login works without a prompt.
 
 ```powershell
 ssh my-server
-ssh -o BatchMode=yes my-server "python3 --version && tmux -V"
+ssh -o BatchMode=yes my-server "python3 --version"
 ```
+
+**If tmux is missing**, supported hosts show the target and package command (apt-get, dnf, yum, zypper, or apk). Only **Confirm installation** installs tmux and its dependencies. This requires root or non-interactive sudo permission for the command. TmuxLens never requests your administrator password. If needed, ask your administrator to install tmux or install it yourself, then click **Check again**. The app also checks `~/.local/bin/tmux`.
 
 The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`. Put advanced options in `%USERPROFILE%\.ssh\config`. Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
 

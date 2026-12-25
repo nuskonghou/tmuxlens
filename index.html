@@ -13,7 +13,7 @@
       </div>
     </div>
     <h1>连接远程服务器</h1>
-    <p>和 Agent 讨论方案、安排实验，随时查看任务进度和 GPU 分配。</p>
+    <p>输入平时用的 SSH 命令，或选择已保存的服务器，接着上次的工作。</p>
     <form id="quickHost"><span data-i="terminal"></span><input id="quickCommand" required spellcheck="false" autocomplete="off" placeholder="ssh my-server 或 ssh user@host" aria-label="SSH 命令"><button class="primary">连接 <span data-i="arrow"></span></button></form>
     <div class="savedRow"><b>我的服务器</b><button id="manageHosts">管理服务器</button></div>
     <div id="hostCards" class="hostCards scroll"></div>
@@ -48,6 +48,7 @@
       <button id="showFiles" title="显示或收起远程文件"><span data-i="folder"></span>文件</button>
     </header>
     <div id="netError" hidden></div>
+    <section id="tmuxSetup" class="scroll" hidden></section>
     <section id="cluster" class="scroll" hidden></section>
     <div id="blank"><div class="heroIcon" data-i="terminal"></div><h2 id="blankTitle"></h2><p id="blankText"></p>
       <div class="blankActions"><button id="make" class="primary"></button><button id="createEmpty" class="outline">新建会话</button></div>

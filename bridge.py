@@ -5,6 +5,7 @@ import json
 import os
 import platform
 import re
+import shutil
 import signal
 import stat
 import subprocess
@@ -591,10 +592,86 @@ class PaneMonitor:
 monitor=PaneMonitor()
 
 
+# Installation is opt-in per SSH connection. No package manager or sudo runs on discovery.
+SYSTEM_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+PACKAGES = (
+    ('apt-get', ('-y', '--no-remove', '--no-install-recommends', 'install', 'tmux')),
+    ('dnf', ('-y', 'install', 'tmux')),
+    ('yum', ('-y', 'install', 'tmux')),
+    ('zypper', ('--non-interactive', 'install', 'tmux')),
+    ('apk', ('add', 'tmux')),
+)
+SETUP_GATE = threading.Lock()
+setup_offer = None
+
+def find_tmux():
+    binary = shutil.which('tmux') or shutil.which('tmux',path=os.path.join(HOME,'.local','bin')+':/usr/local/bin:'+SYSTEM_PATH)
+    if binary:
+        TMUX[0] = binary
+    return bool(binary)
+
+HAS_TMUX=find_tmux()
+
+def package_command():
+    # Only absolute system paths and fixed arguments, never a client-supplied command.
+    for name,args in PACKAGES:
+        program=shutil.which(name,path=SYSTEM_PATH)
+        if not program: continue
+        if os.geteuid()==0: return [program,*args]
+        sudo=shutil.which('sudo',path=SYSTEM_PATH)
+        return [sudo,'-n','--',program,*args] if sudo else None
+    return None
+
+def offer_install():
+    global setup_offer
+    args=package_command()
+    setup_offer=dict(ticket=uuid.uuid4().hex,command=' '.join(args)) if args else None
+    return setup_offer
+
+def setup_tmux(q):
+    global HAS_TMUX,setup_offer
+    failure=''
+    if q['op']=='tmux-install':
+        if not setup_offer or q.get('confirmed') is not True or q.get('ticket')!=setup_offer['ticket']:
+            raise ValueError(tr('请重新检测后确认安装。','Check again and confirm the installation.'))
+        shown=setup_offer['command']
+        setup_offer=None
+        if not find_tmux():
+            args=package_command()
+            if not args or ' '.join(args)!=shown:
+                failure=tr('安装方式有变化，请重新确认。','The install command changed. Review it before confirming.')
+            else:
+                try:
+                    # Only the UI wait expires. Never kill a package manager mid-transaction.
+                    p=subprocess.run(args,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.PIPE,
+                                     cwd='/',env=dict(os.environ,DEBIAN_FRONTEND='noninteractive',LC_ALL='C'))
+                    if p.returncode:
+                        if b'sudo:' in p.stderr or b'permission denied' in p.stderr.lower():
+                            failure=tr('无法免交互安装。请在 SSH 终端手动安装，或联系管理员。','Non-interactive installation was denied. Install from an SSH terminal or ask an administrator.')
+                        else:
+                            failure=tr('安装失败，请检查软件源和包管理器是否可用，或联系管理员。','Installation failed. Check the package repositories and package manager or ask an administrator.')
+                except OSError:
+                    failure=tr('无法启动安装程序，请联系管理员。','Could not start the installer. Contact your administrator.')
+    HAS_TMUX=find_tmux()
+    if HAS_TMUX:
+        setup_offer=None
+        return dict(tmux=True,panes=panes())
+    return dict(tmux=False,setup=offer_install(),message=failure or tr(
+        '仍未找到 tmux。请确认远端已安装，或联系管理员。','tmux is still missing. Check the server installation or ask your administrator.'))
+
+def schedule_setup(q):
+    if not SETUP_GATE.acquire(False):
+        raise ValueError(tr('正在处理 tmux 设置，请稍候。','tmux setup is in progress.'))
+    def work():
+        try:
+            emit(dict(id=q['id'],ok=True,value=setup_tmux(q)))
+        except Exception as exc:
+            emit(dict(id=q['id'],ok=False,error=str(exc)[:300]))
+        finally:
+            SETUP_GATE.release()
+    threading.Thread(target=work,daemon=True).start()
+
 # Slurm queries run on a separate worker so a slow controller cannot delay input.
-import pwd
-import shutil
-HAS_TMUX=bool(shutil.which('tmux'))
 HAS_SLURM=any(shutil.which(k) for k in ('squeue','sinfo','scontrol'))
 SLURM_GATE=threading.Lock()
 SLURM_CACHE={}
@@ -650,6 +727,7 @@ def enrich_jobs(jobs, rows):
             j['model']=model or kind or per_kind or j['model'] or gres(per_task)[1] or gres(per_socket)[1]
 
 def slurm_data():
+    import pwd
     if not HAS_SLURM:return dict(available=False)
     user=pwd.getpwuid(os.getuid()).pw_name
     errors=[]
@@ -832,14 +910,16 @@ def rpc(q):
 def shutdown(*args):
     raise SystemExit()
 
-signal.signal(signal.SIGHUP,shutdown)
-signal.signal(signal.SIGTERM,shutdown)
-try:
-    emit(dict(ready=True, host=MACHINE, home=HOME, panes=panes(), sampledAt=int(time.time()),tmux=HAS_TMUX,slurm=HAS_SLURM))
+def serve():
+    emit(dict(ready=True, host=MACHINE, home=HOME, panes=panes(), sampledAt=int(time.time()),tmux=HAS_TMUX,
+              setup=None if HAS_TMUX else offer_install(),slurm=HAS_SLURM))
     for line in sys.stdin.buffer:
         q = {}
         try:
             q = json.loads(line)
+            if q.get('op') in ('tmux-check','tmux-install'):
+                schedule_setup(q)
+                continue
             if q.get('op')=='slurm':
                 schedule_snapshot(q)
                 continue
@@ -850,7 +930,12 @@ try:
         except Exception as error:
             if q.get('op') in ('write','finish','read'): cancel(q['key'])
             emit(dict(id=q.get('id'),ok=False,error=str(error)[:500]))
-finally:
-    monitor.stop()
-    stop_view()
-    for key in list(uploads)+list(downloads): cancel(key)
+if __name__=='__main__':
+    signal.signal(signal.SIGHUP,shutdown)
+    signal.signal(signal.SIGTERM,shutdown)
+    try:
+        serve()
+    finally:
+        monitor.stop()
+        stop_view()
+        for key in list(uploads)+list(downloads): cancel(key)

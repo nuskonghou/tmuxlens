@@ -66,7 +66,9 @@ function request(data,server=null,timeout=45000){
   return new Promise((resolve,reject)=>{
     const id=++serial;
     const timer=setTimeout(()=>{
-      pending.delete(id);reject(Error(tr('连接超时，请检查远端状态。','Connection timed out. Check the remote host.')));
+      pending.delete(id);reject(Error(data.op==='tmux-install'
+        ?tr('服务器可能仍在安装，请稍后点「重新检测」。','Installation may still be running. Select Check again in a moment.')
+        :tr('连接超时，请检查远端状态。','Connection timed out. Check the remote host.')));
     },timeout);
     pending.set(id,{resolve,reject,timer,server});
     web.postMessage({...data,id});
@@ -138,6 +140,7 @@ web.addEventListener('message',({data:packet})=>{
     clearTimeout(s.timer);s.online=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
     s.folder=s.home;s.parent=s.home;
     s.tmux=m.tmux!==false;s.slurm=!!m.slurm;
+    s.setup={offer:m.setup,busy:false,skipped:false,message:''};
     s.clockDelta=m.sampledAt?m.sampledAt-Date.now()/1000:0;
     syncPanes(s,m.panes);
     if(current===s)activate(active,s);else renderServer();
@@ -175,7 +178,7 @@ function renderServer(){
   $('relink').hidden=s.online||s.connecting;
   $('sidebar').classList.toggle('offline',!s.online);
   $('new').disabled=$('showFiles').disabled=$('refresh').disabled=!s.online;
-  const warning=s.online&&!s.tmux?tr('远程主机未检测到 tmux。安装后重新连接即可使用会话功能。','tmux was not found on this host. Install it and reconnect to use sessions.'):s.error;
+  const warning=s.error;
   $('netError').hidden=!warning;$('netError').textContent=warning+(s.retry?tr(' · 稍后自动重连',' · Retrying shortly'):'');
   $('addTab').disabled=$('new').disabled=!s.online||s.adding||!s.tmux;
   $('manageSessions').disabled=!s.online||!s.tmux;
@@ -194,7 +197,65 @@ function renderServer(){
     $('stage').hidden=$('terminalPanel').hidden=$('modes').hidden=true;
     if(!$('files').hidden)filePanel(false);
   }
-  updateTitle();drawTabs();drawList();Cluster.paint();
+  updateTitle();drawTabs();drawList();Cluster.paint();paintSetup(s);
+}
+function paintSetup(s){
+  const box=$('tmuxSetup');
+  box.hidden=!s.online||s.tmux;
+  box.replaceChildren();
+  if(box.hidden)return;
+  $('blank').hidden=true;
+  const state=s.setup,offer=state.offer;
+  const target=s.name===s.machine?s.name:s.name+' ('+s.machine+')';
+  box.classList.toggle('standalone',$('cluster').hidden);
+  box.classList.toggle('collapsed',state.skipped);
+  const toggle=()=>{state.skipped=!state.skipped;paintSetup(s)};
+  if(state.busy){
+    box.append(el('b','',state.busy==='install'?tr('正在安装 tmux…','Installing tmux…'):tr('正在检测 tmux…','Checking for tmux…')),
+      el('p','',target+tr(' · 请保持连接，可以切换到其他服务器。',' · Stay connected. You can switch to another server.')));
+    return;
+  }
+  if(state.skipped){
+    box.append(el('span','',tr('暂未启用远程会话，仍可使用文件功能。','Sessions are off. Files are still available.')),
+      textButton(tr('设置会话','Set up sessions'),toggle,'outline'));
+    return;
+  }
+  box.append(el('b','',target+tr(' 上未找到 tmux',' needs tmux')));
+  const actions=el('div','setupActions');
+  if(offer){
+    box.append(el('p','',tr('tmux 让会话在断开连接后继续运行。确认后会在这台服务器上安装 tmux 和所需依赖，需要管理员权限。','tmux keeps sessions running after you disconnect. Confirm to install tmux and its dependencies on this server. Requires admin privileges.')));
+    box.append(el('code','',offer.command));
+    actions.append(textButton(tr('确认安装','Confirm installation'),()=>checkSetup(s,true),'primary'));
+  }else if(!state.message){
+    box.append(el('p','',tr('暂时无法自动安装。可请管理员安装 tmux，或自行安装到 ~/.local/bin，再点「重新检测」。','Automatic installation is unavailable. Ask your administrator to install tmux or install it in ~/.local/bin, then check again.')));
+  }
+  if(state.message)box.append(el('p','error',state.message));
+  actions.append(textButton(tr('重新检测','Check again'),()=>checkSetup(s,false),'outline'),
+    textButton(tr('暂时跳过','Skip for now'),toggle));
+  box.append(actions);
+}
+async function checkSetup(s,install){
+  const state=s.setup,epoch=s.epoch;
+  if(s!==current||!s.online||s.tmux||state.busy||install&&!state.offer)return;
+  const msg=install?{op:'tmux-install',confirmed:true,ticket:state.offer.ticket}:{op:'tmux-check'};
+  state.busy=install?'install':'check';state.message='';state.skipped=false;paintSetup(s);
+  try{
+    const result=await request({type:'call',cluster:s.name,...msg},s,install?210000:20000);
+    if(epoch!==s.epoch)return;
+    s.tmux=result.tmux;state.offer=result.setup;state.message=result.message;
+    if(s.tmux){
+      syncPanes(s,result.panes);
+      notify(s.name+tr(' 的会话已就绪，点 + 即可新建。',' is ready. Select + to start a session.'));
+    }
+  }catch(e){
+    if(epoch!==s.epoch)return;
+    state.message=errorMessage(e);state.offer=null;
+  }finally{
+    if(epoch===s.epoch){
+      state.busy=false;
+      if(s===current)renderServer();else drawTabs();
+    }
+  }
 }
 function setFilter(value){current.filter=value;renderServer();$('sessions').scrollTop=0}
 document.querySelectorAll('[data-filter]').forEach(b=>b.onclick=()=>setFilter(b.dataset.filter));
@@ -478,6 +539,7 @@ function syncPanes(s,panes){
 }
 async function refresh(s,quiet=false){
   if(!s.online||s.refreshing)return;
+  if(!s.tmux){if(!quiet)await checkSetup(s,false);return}
   const epoch=s.epoch;s.refreshing=true;
   try{
     const next=await rpc(s,'list');if(epoch!==s.epoch)return;

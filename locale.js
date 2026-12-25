@@ -4,7 +4,7 @@
 const I18n=(()=>{
   const english={
     "连接远程服务器": "Connect to a server",
-    "和 Agent 讨论方案、安排实验，随时查看任务进度和 GPU 分配。": "Plan runs with your agents, track jobs, and check GPU allocations.",
+    "输入平时用的 SSH 命令，或选择已保存的服务器，接着上次的工作。": "Enter your usual SSH command or pick a saved server to resume your work.",
     "ssh my-server 或 ssh user@host": "ssh my-server or ssh user@host",
     "SSH 命令": "SSH command",
     "连接": "Connect",

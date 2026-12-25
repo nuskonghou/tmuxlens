@@ -2,44 +2,30 @@
 
 [English](README.md) · 简体中文
 
-**和远程 Agent 一起定方案、跑实验、看结果。**
+**轻松管理远程 Agent 和 GPU 任务**
 
-八张卡的训练还在排队，手头有两张卡。是改掉原来的实验，还是先跑个小验证？你想和刚写完训练脚本的 Agent 商量一下，定下来就让它动手。
+用 Codex 和 Claude Code 做项目、跑实验，哪怕工作分散在几台服务器上，也能在 TmuxLens 的同一个窗口里处理。
 
-TmuxLens 把多台服务器上的 Codex、Claude Code 和 GPU 集群放进一个轻量工作台。你可以在原来的对话里调整实验计划，让 Agent 改配置、提交任务，再对照队列和日志，一起决定下一轮怎么跑。
+每台服务器连一次，就能开多个 Agent。切换项目不用重新登录，查 GPU 队列不用另开终端。关上电脑，任务留在服务器上继续跑。
 
-![和 Codex 讨论如何利用两张 GPU，确认方案后由它提交独立验证任务。示例数据](docs/plan.zh-CN.png)
+![跨服务器切换 Codex 和 Claude Code 对话，示例数据](docs/workspace.zh-CN.png)
 
-## 一次实验，几个 Agent，怎么配合？
-
-**先分工。** 在一台服务器上让 Codex 提交三组训练、记录作业号。在另一台上让 Claude Code 准备评测脚本。两个会话都能留在服务器上跑，关掉本地窗口，回来还能接着聊。
+- **多台服务器，随时切换。** 给标签起个项目名。点回原来的对话，继续和 Agent 讨论方案、安排任务，或切回终端自己操作。
+- **材料直接发给 Agent。** 文件拖进对话，截图直接粘贴。代码和报告能在旁边预览，回复里的表格、公式也能直接读。
+- **断开连接，保留进度。** 回来点开保存的服务器，选中原来的会话，就能接着做。新建、查找、切换会话都不用记 tmux 命令。
 
 <details>
-<summary>看 Codex 返回的三组实验和作业号</summary>
+<summary>查看对话旁的远程文件</summary>
 
-![Codex 返回实验配置和对应的作业号。示例数据](docs/workspace.zh-CN.png)
+![远程目录和对话并排显示，示例数据](docs/files.zh-CN.png)
 
 </details>
 
-**看实际进度。** Codex 回复「三组都提交了」。点开「我的任务」，两组在跑，第三组 4814 还在等 8 张卡。按型号看各节点的 GPU 分配，就能决定还有哪些小实验值得先试。
+## 安排实验时，顺手看看 GPU
 
-![集群看板示例。两组实验运行中，一组排队，下方按节点展示 GPU 分配](docs/cluster.zh-CN.png)
+在集群看板里查看自己的任务、等待原因和每个节点的 GPU 分配。看完点回原来的对话，让 Agent 按你的安排提交或调整实验。看板只读，实际调度由 Slurm 负责。没有 Slurm 的服务器也能使用会话和文件功能。
 
-<details>
-<summary>查看作业 4814 的排队原因</summary>
-
-![我的任务示例。4812 和 4813 正在运行，4814 等待资源](docs/jobs.zh-CN.png)
-
-</details>
-
-**回到对话，调整安排。** 和 Codex 商量后，保留正式的 8 卡实验，另外用 2 卡跑 200 步验证数据加载。再把日志路径发给 Claude Code，让它检查损失曲线，帮你判断下一轮该改什么。
-
-## 日常用起来
-
-- **多台服务器同时开。** 一个标签对应一段工作。标签会提示谁在处理任务、谁有新回复、谁可能需要你确认。
-- **随手给 Agent 补充材料。** 拖入配置文件、粘贴截图，在对话旁预览远端的代码和实验记录。
-- **直接读结果。** 表格、公式和命令日志分开展示。需要亲手操作时，一键切回终端。
-- **看清集群资源。** 按型号筛选有余卡的节点，查看自己的任务和整个队列。看板只读，提交和调整任务可以交给有相应权限的远程 Agent，实际调度由集群负责。
+![按型号和节点查看 GPU 分配，示例数据](docs/cluster.zh-CN.png)
 
 ## 开始使用
 
@@ -48,20 +34,22 @@ TmuxLens 把多台服务器上的 Codex、Claude Code 和 GPU 集群放进一个
 从仓库的 **Releases** 下载 `TmuxLens-v0.1.0-win-x64.zip`，解压运行 `TmuxLens.exe`。当前预览版未签名，也可以[从源码构建](#构建与测试)。
 
 1. **输入常用的 SSH 命令**，如 `ssh my-server`。首页可选择中文或 English。
-2. **打开已有会话**，或点 **+** 选择目录并启动 Codex、Claude Code 或 Shell。可以继续添加服务器。
-3. **查看集群看板。** 支持 Slurm 的服务器会显示入口。普通 Linux 服务器也能使用会话和文件功能。
+2. **连接后自动检测 tmux。** 已安装就直接使用。缺少时，在支持的服务器上确认安装，完成后无需重连。也可以跳过，先传文件或查看集群。
+3. **打开已有会话**，或点 **+** 选择目录并启动 Codex、Claude Code 或 Shell。可以继续添加服务器。
 
 <details>
 <summary>连接要求与首次检查</summary>
 
-本机需要 Windows x64、.NET Framework 4.8、Microsoft Edge WebView2 Runtime 和 OpenSSH。远程 Linux 主机需提供 `python3` 和 `tmux`，建议使用 Python 3.9+ 和 tmux 3.2+。要使用编程 Agent，请先在远端安装并登录相应工具。
+本机需要 Windows x64、.NET Framework 4.8、Microsoft Edge WebView2 Runtime 和 OpenSSH。远程 Linux 主机需提供 `python3`，远程会话需要 `tmux`。建议使用 Python 3.9+ 和 tmux 3.2+。要使用编程 Agent，请先在远端安装并登录相应工具。
 
 在 PowerShell 里把 `my-server` 换成你的 SSH 别名。首次登录时核对主机指纹并配置好密钥或 ssh-agent。退出后运行第二条命令，检查能否免交互连接。
 
 ```powershell
 ssh my-server
-ssh -o BatchMode=yes my-server "python3 --version && tmux -V"
+ssh -o BatchMode=yes my-server "python3 --version"
 ```
+
+**缺少 tmux 时**，程序会在支持 apt-get、dnf、yum、zypper 或 apk 的环境里显示目标主机和安装命令。只有点击「确认安装」才会安装 tmux 及依赖。需要 root 或允许免交互执行该命令的 sudo 权限，程序不会收集管理员密码。没有权限时请联系管理员，或在服务器上自行安装 tmux，再点「重新检测」。程序也会查找 `~/.local/bin/tmux`。
 
 支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`。其他选项可以写在 `%USERPROFILE%\.ssh\config`。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
 

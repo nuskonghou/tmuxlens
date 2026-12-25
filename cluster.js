@@ -712,6 +712,7 @@ const Cluster=(()=>{
     s.page=s.page||'overview';
     if(rendered===s&&area.dataset.view===s.page&&area.snapshot===d&&area.lastError===s.loadError){
       const reload=$('updateCluster');if(reload)reload.disabled=!!s.loading;
+      const add=area.querySelector('.clusterHead .primary');if(add)add.disabled=!s.tmux;
       homeBtn(s);return;
     }
     if(rendered===s&&area.snapshot)savePosition(s);

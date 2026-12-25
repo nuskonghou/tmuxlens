@@ -206,6 +206,14 @@ header{height:61px;padding-left:22px}
 #blank .outline{margin:0}
 #blank p{max-width:470px}
 #netError{overflow-wrap:anywhere}
+#tmuxSetup{flex:none;max-height:45%;padding:14px 22px;background:#f2f8f5;border-bottom:1px solid var(--edge);overflow-wrap:anywhere}
+#tmuxSetup.standalone{flex:1;max-height:none;display:flex;flex-direction:column;align-items:center;justify-content:safe center;background:white;text-align:center}
+#tmuxSetup p{margin-top:5px;max-width:710px}
+#tmuxSetup code{display:block;user-select:text;font:13px/1.6 var(--mono);margin-top:8px}
+#tmuxSetup .setupActions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
+#tmuxSetup .setupActions button{font-size:13px}
+#tmuxSetup .error{color:#96532e}
+#tmuxSetup.collapsed{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding-block:7px}
 #showFiles:disabled{opacity:.45}
 #paper{max-width:940px;padding:18px clamp(22px,4vw,56px) 35px}
 #output{font-size:15px;line-height:1.77;white-space:normal;word-break:normal;overflow-wrap:anywhere;letter-spacing:.005em}

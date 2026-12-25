@@ -21,6 +21,8 @@ if ($LASTEXITCODE) { throw 'Interface tests failed.' }
 if ($CheckPython) {
     & python -c "import pathlib; compile(pathlib.Path('bridge.py').read_bytes(), 'bridge.py', 'exec')"
     if ($LASTEXITCODE) { throw 'Invalid Python in bridge.py.' }
+    & python -B tests/test_setup.py
+    if ($LASTEXITCODE) { throw 'Remote setup tests failed.' }
 }
 
 # Verify the shipped resources against the checkout without starting a UI or SSH session.
