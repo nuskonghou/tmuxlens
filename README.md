@@ -2,11 +2,11 @@
 
 English · [简体中文](README.zh-CN.md)
 
-**One workspace for remote coding agents and GPU jobs**
+**One workspace for remote agents and GPU jobs**
 
 TmuxLens is a lightweight desktop app for remote development and research. Work with Codex and Claude Code in natural language and manage projects across servers in a single window.
 
-Use no-code controls to manage sessions, monitor cluster resources, and transfer files in both directions. Switch to the terminal whenever a command or prompt needs your attention.
+Manage sessions, monitor cluster resources, and transfer files in both directions. Switch to the terminal whenever a command or prompt needs your attention.
 
 ## Cluster resource monitoring
 
@@ -18,13 +18,21 @@ Open **My jobs** to check progress or see why a job is pending. Return to the co
 
 ## Agent sessions across servers
 
-Connect over SSH and select **+** to start a session, or reopen one from the sidebar. Tabs on the same server share a connection. Switch projects without repeated logins or memorizing tmux commands.
+Connect over SSH, then select **+** to start a session or reopen one from the sidebar.<br>
+Manage projects in tabs without memorizing tmux commands or shortcuts.
 
 ![Remote Codex and Claude Code sessions in tabs. Sample data.](docs/workspace.png)
 
 - **Natural language interaction.** Discuss changes, assign tasks, and review results with your agents. Read Markdown tables, formulas, and expandable command logs.
 - **Two-way file transfers.** Drag files into a conversation, paste screenshots, and download results. Preview remote code, documents, and images in place.
-- **Persistent sessions.** Remote processes can keep running when the app closes or the network disconnects. Reconnect and select the original session to resume.
+- **Experiment tracking and maintenance.** After you disconnect, remote agents can continue monitoring runs, checking logs, and running the tests you requested.
+
+<details>
+<summary>See how a remote agent tracks an experiment</summary>
+
+![An agent checks training logs and follows evaluation progress before running regression tests. Sample data.](docs/followup.png)
+
+</details>
 
 <details>
 <summary>View the remote file panel</summary>
