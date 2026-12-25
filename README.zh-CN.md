@@ -2,7 +2,7 @@
 
 [English](README.md) · 简体中文
 
-**轻松管理远程 Agent 与集群算力**
+**轻松管理 远程 Agent 与集群算力**
 
 TmuxLens 是面向远程开发和科研实验的轻量级工作台。通过自然语言与 Codex、Claude Code 协作，在同一窗口管理多台服务器上的项目、任务和文件。
 
