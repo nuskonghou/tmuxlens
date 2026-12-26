@@ -304,6 +304,7 @@
    const name=playing()?pick('暂停动画','Pause animation'):pick('播放动画','Play animation');
    toggle.setAttribute('aria-label',name);toggle.title=name;
    toggle.querySelector('path').setAttribute('d',playing()?'M9 6v12m6-12v12':'M7 5l11 7-11 7z');
+   $('skyline').classList.toggle('live',playing());
    canvas.setAttribute('aria-label',pick('像素机器人用能量波击碎代表重复连接、繁琐操作和零散终端输出的词块。','A pixel robot blasts away repeated SSH connections, terminal clutter, and raw output.'));
  }
  function tick(now){
