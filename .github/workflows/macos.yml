@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+# A newer push replaces a run that is still waiting for a Mac.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     strategy:

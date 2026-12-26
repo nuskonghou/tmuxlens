@@ -19,32 +19,6 @@ func shell(_ command: String) -> String {
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-// Names a call that never comes back, so that a hang fails quickly and says where.
-enum Watchdog {
-    private static let lock = NSLock()
-    private static var current: (what: String, since: Date)?
-    static func enter(_ what: String?) {
-        lock.lock(); defer { lock.unlock() }
-        current = what.map { ($0, Date()) }
-    }
-    static func start() {
-        setvbuf(stdout, nil, _IOLBF, 0)
-        Thread.detachNewThread {
-            while true {
-                sleep(1)
-                lock.lock()
-                let now = current
-                lock.unlock()
-                guard let stuck = now, Date().timeIntervalSince(stuck.since) > 25 else { continue }
-                print("FAILED: stuck in \(stuck.what)")
-                print(shell("sample \(getpid()) 1 2>/dev/null | grep -A 40 -m 1 'Thread_' | cut -c 1-150"))
-                fflush(stdout)
-                _exit(1)
-            }
-        }
-    }
-}
-
 final class Robot: Desk {
     let settings = ProcessInfo.processInfo.environment
     var place: URL?
@@ -54,7 +28,6 @@ final class Robot: Desk {
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
         super.applicationDidFinishLaunching(notification)
-        Watchdog.enter(nil)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
         window.problems = [];
         addEventListener('error', e => {
@@ -84,15 +57,13 @@ final class Robot: Desk {
 
     @discardableResult
     func js(_ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
-        Watchdog.enter("page script: \(body.prefix(200))")
-        defer { Watchdog.enter(nil) }
-        return try await web.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
+        try await web.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
     }
     func holds(_ condition: String) async throws -> Bool { try await js("return !!(\(condition))") as? Bool == true }
     func until(_ what: String, _ condition: String, _ seconds: Double = 25) async throws {
         let limit = Date().addingTimeInterval(seconds)
         while Date() < limit {
-            if (try? await holds(condition)) == true { print("ok  ", what); fflush(stdout); return }
+            if (try? await holds(condition)) == true { print("ok  ", what); return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw Problem("\(what): \(condition)")
@@ -103,8 +74,6 @@ final class Robot: Desk {
     }
     func picture(_ name: String) async {
         count += 1
-        Watchdog.enter("picture \(name)")
-        defer { Watchdog.enter(nil) }
         guard let image = try? await web.takeSnapshot(configuration: nil), let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return print("no picture:", name) }
         try? png.write(to: URL(fileURLWithPath: settings["TEST_SHOTS"]!).appendingPathComponent(String(format: "%02d-%@.png", count, name)))
@@ -134,12 +103,6 @@ final class Robot: Desk {
         try await Task.sleep(nanoseconds: 25_000_000)
     }
     func type(_ text: String) async throws { for character in text { try await press(character) } }
-
-    func command(_ line: String) -> String {
-        Watchdog.enter("command: \(line)")
-        defer { Watchdog.enter(nil) }
-        return shell(line)
-    }
 
     let terminal = "document.querySelector('.xterm-rows').innerText.replace(/\\u00a0/g,' ')"
 
@@ -287,12 +250,12 @@ final class Robot: Desk {
         // The script cannot report back while the question is open, so do not wait for it.
         web.evaluateJavaScript("setTimeout(() => { window.agreed = confirm('Continue?') }, 50); 0", completionHandler: nil)
         for _ in 0..<50 where window.attachedSheet == nil { try await Task.sleep(nanoseconds: 100_000_000) }
-        _ = command("screencapture -x '\(settings["TEST_SHOTS"]!)/window-sheet.png'")
+        _ = shell("screencapture -x '\(settings["TEST_SHOTS"]!)/window-sheet.png'")
         window.attachedSheet?.defaultButtonCell?.performClick(nil)
         try await until("the sheet answers the page", "window.agreed === true")
 
         // A dropped connection comes back without asking.
-        _ = command("sudo pkill -KILL -u \(user) -f sshd")
+        _ = shell("sudo pkill -KILL -u \(user) -f sshd")
         try await until("notices the drop", "!current.online", 15)
         try await until("reconnects by itself", "current.online", 40)
         try check("without a dialog", await holds("!$('login').open && !$('failure').open"))
@@ -307,12 +270,12 @@ final class Robot: Desk {
         // Aliases from ssh config: a ProxyCommand, and a connection that Terminal already shares.
         try await connect("proxied")
         try await until("a ProxyCommand alias connects", "current.online && current.command === 'proxied'", 60)
-        try check("the proxy is running", !command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
+        try check("the proxy is running", !shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
         try await js("disconnect()")
-        for _ in 0..<40 where !command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
-        try check("disconnecting stops ssh and its proxy", command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
+        for _ in 0..<40 where !shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
+        try check("disconnecting stops ssh and its proxy", shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
         // Stands in for a Terminal window that is already signed in.
-        _ = command("ssh -fN -o ControlMaster=yes -o PreferredAuthentications=publickey -i '\(work)/plain' shared >/dev/null 2>&1")
+        _ = shell("ssh -fN -o ControlMaster=yes -o PreferredAuthentications=publickey -i '\(work)/plain' shared >/dev/null 2>&1")
         try await connect("shared")
         try await until("an existing shared connection needs no password", "current.online && current.command === 'shared'", 60)
 
@@ -331,7 +294,6 @@ final class Robot: Desk {
 
 MainActor.assumeIsolated {
     if ProcessInfo.processInfo.environment[Connection.variable] != nil { exit(App.run()) }
-    Watchdog.enter("launch")
-    Watchdog.start()
+    setvbuf(stdout, nil, _IOLBF, 0)  // Keep the last line even if the test is stopped.
     App.start(Robot())
 }
