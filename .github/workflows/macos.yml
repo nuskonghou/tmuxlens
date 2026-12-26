@@ -18,6 +18,9 @@ jobs:
     name: ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -25,11 +28,16 @@ jobs:
       - name: Build
         env:
           TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-        run: ./scripts/build-mac.sh ${TAG:+"$TAG"}
+        run: ./scripts/build-mac.sh ${TAG:+"$TAG"} 2>&1 | tee ci.log
       - name: Test the code and the package
-        run: ./scripts/test-mac.sh
+        run: ./scripts/test-mac.sh 2>&1 | tee ci.log
       - name: Test the window against an SSH server
-        run: ./tests/macos/run.sh dist/shots
+        run: ./tests/macos/run.sh dist/shots 2>&1 | tee ci.log
+      - name: Show the failure on the run page
+        if: failure()
+        run: |
+          grep -E 'error:|FAILED|not ok' ci.log | sort -u | head -n 8 | sed 's/^/::error::/' || true
+          tail -c 3000 ci.log | sed 's/%/%25/g' | awk 'BEGIN { printf "::error::" } { printf "%s%%0A", $0 } END { print "" }'
       - name: Save screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
