@@ -17,7 +17,7 @@ password=$(uuidgen)
 # The same program and resources as the shipping app, with the test as its entry point.
 app="$work/Test.app"
 cp -R dist/TmuxLens.app "$app"
-xcrun swiftc -swift-version 5 -target "$(uname -m)-apple-macos13.3" -module-name TmuxLens -o "$app/Contents/MacOS/TmuxLens" \
+xcrun swiftc -wmo -swift-version 5 -target "$(uname -m)-apple-macos13.3" -module-name TmuxLens -o "$app/Contents/MacOS/TmuxLens" \
   src/macos/Desk.swift src/macos/Connection.swift tests/macos/main.swift &
 compile=$!
 
