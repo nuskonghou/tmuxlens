@@ -138,27 +138,35 @@ const ChatFind=(()=>{
   },true);
 })();
 
-// Enlarge or shrink the whole window. The desktop client applies the size and reports
-// every change, including Ctrl+wheel on Windows.
-(()=>{
-  const store='panedesk.zoom',levels=[.5,.67,.75,.8,.9,1,1.1,1.25,1.5,1.75,2];
-  let zoom=1;
+// Keep the larger sign-in page independent of the user's workspace zoom.
+// The desktop client also reports changes made with Ctrl+wheel on Windows.
+const PageZoom=(()=>{
+  const levels=[.5,.67,.75,.8,.9,1,1.1,1.25,1.5,1.75,2];
+  const start={key:'panedesk.startZoom',initial:1.25},workspace={key:'panedesk.zoom',initial:1};
+  let page,zoom=1;
   const apply=factor=>web.postMessage({type:'zoom',factor});
+  function sync(){
+    const next=$('start').hidden?workspace:start;
+    if(page===next)return;
+    page=next;
+    let saved;
+    try{saved=Number(localStorage.getItem(page.key))}catch{}
+    const factor=saved>=.5&&saved<=2?saved:page.initial;
+    if(zoom!==factor){zoom=factor;apply(factor)}
+  }
   web.addEventListener('message',({data})=>{
     if(!data.zoom||Math.abs(data.zoom-zoom)<.005)return;
     zoom=data.zoom;
-    try{localStorage.setItem(store,zoom)}catch{}
+    try{localStorage.setItem(page.key,zoom)}catch{}
     notify(Math.round(zoom*100)+'%',1000);
   });
   document.addEventListener('keydown',e=>{
     // Ctrl+Shift+- stays with the terminal, where it means undo.
     if(!mod(e)||e.altKey||e.isComposing||!['+','=','-','0'].includes(e.key))return;
     e.preventDefault();e.stopPropagation();
-    const next=e.key==='0'?1:e.key==='-'?levels.findLast(n=>n<zoom-.01):levels.find(n=>n>zoom+.01);
+    const next=e.key==='0'?page.initial:e.key==='-'?levels.findLast(n=>n<zoom-.01):levels.find(n=>n>zoom+.01);
     if(next)apply(next);
   },true);
-  try{
-    const saved=Number(localStorage.getItem(store));
-    if(saved>=.5&&saved<=2&&saved!==1){zoom=saved;apply(saved)}
-  }catch{}
+  sync();
+  return {sync};
 })();

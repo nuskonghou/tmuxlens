@@ -403,11 +403,14 @@ sealed class Desk : Form {
         StartPosition=FormStartPosition.CenterScreen;
         AutoScaleMode=AutoScaleMode.Dpi;
         AutoScaleDimensions=new SizeF(96,96);
-        var area=Screen.PrimaryScreen.WorkingArea;
         float scale;
+        // CreateGraphics creates the window handle and centers the initial 300x300 form.
+        // Use that monitor's DPI and work area, then center the final size before showing it.
         using (var g=CreateGraphics()) scale=g.DpiX/96f;
+        var area=Screen.FromHandle(Handle).WorkingArea;
+        MinimumSize=new Size(Math.Min((int)(770*scale),area.Width),Math.Min((int)(510*scale),area.Height));
         Size=new Size(Math.Min((int)(1360*scale),(int)(area.Width*.92)), Math.Min((int)(890*scale),(int)(area.Height*.91)));
-        MinimumSize=new Size((int)(770*scale),(int)(510*scale));
+        Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
         browser.Dock=DockStyle.Fill;
         browser.DefaultBackgroundColor=BackColor;
         Controls.Add(browser);

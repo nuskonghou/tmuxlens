@@ -17,7 +17,7 @@
 .mascot[data-pose=info]{--frame:9}
 
 /* Keep pixel edges local to connection controls. */
-:where(.linkDialog,#tmuxSetup,#blank,#linkNotice,#quickHost,#both){
+:where(.linkDialog,#tmuxSetup,#blank,#linkNotice,#quickHost,#both,#language){
   --step:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% calc(100% - 8px),calc(100% - 4px) calc(100% - 8px),calc(100% - 4px) calc(100% - 4px),calc(100% - 8px) calc(100% - 4px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 8px),0 calc(100% - 8px));
 }
 :is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary,#both{
@@ -69,10 +69,30 @@ body:has(:is(#login,#failure)[open]) #blank{visibility:hidden}
 }
 #blank>*{flex:none;max-width:100%}
 .connectionScene{
-  display:grid;place-items:center;width:420px;height:158px;
+  position:relative;display:grid;place-items:center;width:420px;height:158px;
   background:url("skyline.png") center bottom / 100% auto no-repeat;image-rendering:pixelated
 }
 .connectionScene .mascot{--size:144px;margin-bottom:24px}
+/* The two towers exchange packets only while the SSH connection is pending. */
+@media(prefers-reduced-motion:no-preference){
+  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry]) .mascot{
+    animation:linkHover 1.8s steps(3,end) infinite
+  }
+  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::before,
+  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::after{
+    content:"";position:absolute;left:13%;top:48%;width:8px;height:8px;
+    color:#158262;background:currentColor;box-shadow:-8px 0 0 -2px currentColor,-16px 0 0 -2px #88c9a7;
+    animation:linkPacket 1.8s steps(10,end) infinite
+  }
+  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::after{
+    color:#e45818;top:36%;animation-delay:-.9s;animation-direction:reverse;transform:scaleX(-1)
+  }
+}
+@keyframes linkHover{0%,100%{transform:translateY(0)}50%{transform:translateY(-6px)}}
+@keyframes linkPacket{
+  0%{left:13%;opacity:0}8%{opacity:1}40%{left:33%;opacity:1}46%,54%{opacity:0}
+  60%{left:66%;opacity:1}92%{opacity:1}100%{left:85%;opacity:0}
+}
 #blank h2{font-size:22px;font-weight:650;line-height:1.4;color:#173a31}
 #blank p{margin:7px auto 0;max-width:470px;color:#557068}
 .blankActions,.setupActions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}

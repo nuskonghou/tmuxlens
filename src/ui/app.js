@@ -136,7 +136,7 @@ function disconnect(){
   if(other)showServer(other);
   else{
     activate(null,s);
-    $('start').hidden=false;$('shell').hidden=true;
+    $('start').hidden=false;$('shell').hidden=true;PageZoom.sync();
   }
 }
 web.addEventListener('message',({data:packet})=>{
@@ -176,7 +176,7 @@ web.addEventListener('message',({data:packet})=>{
   if(m.ok)waiter.resolve(m.value);else waiter.reject(Error(m.error||tr('操作失败','Operation failed')));
 });
 function showServer(s){
-  $('start').hidden=true;$('shell').hidden=false;
+  $('start').hidden=true;$('shell').hidden=false;PageZoom.sync();
   if(s!==current||!active)activate(s.lastTab&&tabs.includes(s.lastTab)?s.lastTab:null,s);
   if(!s.online&&!s.connecting)connect(s);
 }

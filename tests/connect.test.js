@@ -11,6 +11,37 @@ const pure = read('ui/connect.js').split('const Login=')[0];
 const evaluate = tr => runInNewContext(pure + '\n({loginQuestion,pythonCommand,connectionView,loginView,setupPose})', { tr });
 const ui = evaluate(zh => zh);
 
+test('sign-in zoom defaults to 125% and stays independent of the workspace', () => {
+  const navigation=read('ui/navigation.js');
+  const start={hidden:false}, saved=new Map(), sent=[], notices=[];
+  let receive, press;
+  const zoom=runInNewContext(navigation.slice(navigation.indexOf('const PageZoom='))+'\nPageZoom', {
+    $:()=>start, mod:()=>true, notify:value=>notices.push(value),
+    localStorage:{getItem:key=>saved.get(key),setItem:(key,value)=>saved.set(key,value)},
+    document:{addEventListener:(_,fn)=>{press=key=>fn({key,preventDefault(){},stopPropagation(){}})}},
+    web:{
+      addEventListener:(_,fn)=>{receive=zoom=>fn({data:{zoom}})},
+      postMessage:({factor})=>{sent.push(factor);receive(factor)}
+    }
+  });
+  assert.deepEqual(sent,[1.25]);
+  start.hidden=true;zoom.sync();zoom.sync();
+  assert.deepEqual(sent,[1.25,1]);
+  assert.deepEqual(notices,[]);
+  receive(1.5);
+  assert.equal(saved.get('panedesk.zoom'),1.5);
+  start.hidden=false;zoom.sync();press('-');
+  assert.equal(saved.get('panedesk.startZoom'),1.1);
+  start.hidden=true;zoom.sync();
+  assert.equal(sent.at(-1),1.5);
+  press('0');
+  start.hidden=false;zoom.sync();
+  assert.equal(sent.at(-1),1.1);
+  press('0');
+  assert.equal(saved.get('panedesk.zoom'),1);
+  assert.equal(saved.get('panedesk.startZoom'),1.25);
+});
+
 test('the connection view distinguishes waiting, retrying, cancellation and a usable session', () => {
   const s={name:'Atlas',online:false,attempts:0,panes:[],connecting:true};
   assert.equal(ui.connectionView(s).pose,'connecting');
