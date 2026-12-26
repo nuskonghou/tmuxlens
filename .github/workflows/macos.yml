@@ -1,10 +1,14 @@
 name: macOS
 
+# Changes to the site alone skip the Macs. The Windows run checks the site.
+# The app icon lives in docs too. Tags always run, whatever their paths.
 on:
   push:
     branches: ['**']
     tags: ['v*']
+    paths: ['**', '!docs/**', 'docs/assets/tmuxlens.png']
   pull_request:
+    paths: ['**', '!docs/**', 'docs/assets/tmuxlens.png']
 
 permissions:
   contents: read
