@@ -37,7 +37,7 @@ jobs:
         if: failure()
         run: |
           grep -E 'error:|FAILED|not ok' ci.log | sort -u | head -n 8 | sed 's/^/::error::/' || true
-          tail -c 3000 ci.log | sed 's/%/%25/g' | awk 'BEGIN { printf "::error::" } { printf "%s%%0A", $0 } END { print "" }'
+          tail -c 9000 ci.log | sed 's/%/%25/g' | awk 'BEGIN { printf "::error::" } { printf "%s%%0A", $0 } END { print "" }'
       - name: Save screenshots
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

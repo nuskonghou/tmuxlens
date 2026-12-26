@@ -76,7 +76,7 @@ trap finish EXIT
 wait $compile
 codesign --force --sign - "$app"
 TMUXLENS_DATA="$work/data" TEST_RESULT="$work/result" TEST_SHOTS="$shots" TEST_WORK="$work" TEST_USER="$user" TEST_PASSWORD="$password" \
-  perl -e 'alarm 420; exec @ARGV' "$app/Contents/MacOS/TmuxLens"
+  perl -e 'alarm 240; exec @ARGV' "$app/Contents/MacOS/TmuxLens"
 [ "$(cat "$work/result")" = PASS ]
 
 sleep 1

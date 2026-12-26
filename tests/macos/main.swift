@@ -19,6 +19,32 @@ func shell(_ command: String) -> String {
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
+// Names a call that never comes back, so that a hang fails quickly and says where.
+enum Watchdog {
+    private static let lock = NSLock()
+    private static var current: (what: String, since: Date)?
+    static func enter(_ what: String?) {
+        lock.lock(); defer { lock.unlock() }
+        current = what.map { ($0, Date()) }
+    }
+    static func start() {
+        setvbuf(stdout, nil, _IOLBF, 0)
+        Thread.detachNewThread {
+            while true {
+                sleep(1)
+                lock.lock()
+                let now = current
+                lock.unlock()
+                guard let stuck = now, Date().timeIntervalSince(stuck.since) > 25 else { continue }
+                print("FAILED: stuck in \(stuck.what)")
+                print(shell("sample \(getpid()) 1 2>/dev/null | grep -A 40 -m 1 'Thread_' | cut -c 1-150"))
+                fflush(stdout)
+                _exit(1)
+            }
+        }
+    }
+}
+
 final class Robot: Desk {
     let settings = ProcessInfo.processInfo.environment
     var place: URL?
@@ -28,6 +54,7 @@ final class Robot: Desk {
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
         super.applicationDidFinishLaunching(notification)
+        Watchdog.enter(nil)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
         window.problems = [];
         addEventListener('error', e => problems.push('error: ' + (e.message || e.target?.src || e.target?.href)), true);
@@ -54,7 +81,9 @@ final class Robot: Desk {
 
     @discardableResult
     func js(_ body: String, _ arguments: [String: Any] = [:]) async throws -> Any? {
-        try await web.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
+        Watchdog.enter("page script: \(body.prefix(200))")
+        defer { Watchdog.enter(nil) }
+        return try await web.callAsyncJavaScript(body, arguments: arguments, in: nil, contentWorld: .page)
     }
     func holds(_ condition: String) async throws -> Bool { try await js("return !!(\(condition))") as? Bool == true }
     func until(_ what: String, _ condition: String, _ seconds: Double = 25) async throws {
@@ -71,6 +100,8 @@ final class Robot: Desk {
     }
     func picture(_ name: String) async {
         count += 1
+        Watchdog.enter("picture \(name)")
+        defer { Watchdog.enter(nil) }
         guard let image = try? await web.takeSnapshot(configuration: nil), let tiff = image.tiffRepresentation,
               let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { return print("no picture:", name) }
         try? png.write(to: URL(fileURLWithPath: settings["TEST_SHOTS"]!).appendingPathComponent(String(format: "%02d-%@.png", count, name)))
@@ -290,5 +321,7 @@ final class Robot: Desk {
 
 MainActor.assumeIsolated {
     if ProcessInfo.processInfo.environment[Connection.variable] != nil { exit(App.run()) }
+    Watchdog.enter("launch")
+    Watchdog.start()
     App.start(Robot())
 }
