@@ -21,7 +21,7 @@ Track Slurm queues, inspect node status, and view GPU allocations by model along
 
 Open **My jobs** to check progress or see why a job is pending. Return to the conversation to ask an authorized agent to submit or adjust a job. The dashboard is read-only. Slurm handles scheduling.
 
-## Agent sessions across servers
+## Cross-Server agent console 
 
 Connect over SSH, then select **+** to start a session or reopen one from the sidebar.<br>
 Manage projects in tabs without memorizing tmux commands or shortcuts.
