@@ -21,9 +21,15 @@ xcrun swiftc -wmo -swift-version 5 -target "$(uname -m)-apple-macos13.3" -module
   src/macos/Desk.swift src/macos/Connection.swift tests/macos/main.swift &
 compile=$!
 
-command -v tmux >/dev/null || HOMEBREW_NO_AUTO_UPDATE=1 brew install --quiet tmux >/dev/null
+# The official build. On Intel, Homebrew would compile tmux from source for longer than the test may run.
+build=tmux-3.8a-macos-$(uname -m).tar.gz
+curl -fsSL --retry 3 -o "$work/$build" "https://github.com/tmux/tmux-builds/releases/download/v3.8a/$build"
+(cd "$work" && grep "$build" | shasum -a 256 -c) <<EOF
+548ea629c0439c44d8fdae413af509aa26e1ede9fc579fd9bdd731ef7d918aa9  tmux-3.8a-macos-arm64.tar.gz
+d672f75b75151c27554ba0bd2ed18077db3d4117546381ec38ae5e669b2a2aba  tmux-3.8a-macos-x86_64.tar.gz
+EOF
 sudo mkdir -p /usr/local/bin
-[ -x /usr/local/bin/tmux ] || sudo ln -s "$(command -v tmux)" /usr/local/bin/tmux
+sudo tar -xzf "$work/$build" -C /usr/local/bin tmux
 
 sudo sysadminctl -addUser "$user" -password "$password" -home "/Users/$user" -shell /bin/zsh 2>/dev/null
 sudo createhomedir -c -u "$user" >/dev/null 2>&1 || true
