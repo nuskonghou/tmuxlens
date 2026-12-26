@@ -48,9 +48,9 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 
 ## 开始使用
 
-**Windows x64 与 macOS 预览版**
+**[v0.3.0 预览版](https://github.com/nuskonghou/tmuxlens/releases/tag/v0.3.0) · Windows x64 与 macOS**
 
-从仓库的 **Releases** 下载对应系统的 ZIP，不用另外安装别的东西。平时能用 SSH 登录服务器，就能直接用 TmuxLens。
+新增 Mac 版，支持 macOS 13.3 及以上版本。两个平台都支持整体缩放界面，重新打开时会保留上次的缩放比例。
 
 - **Windows**　解压 `TmuxLens-v0.3.0-win-x64.zip`，运行 `TmuxLens.exe`。
 - **Mac**　解压 `TmuxLens-v0.3.0-macos-universal.zip`，把 **TmuxLens** 拖进「应用程序」再打开。Apple 芯片和 Intel 用同一个包。
@@ -71,9 +71,9 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 
 | | 需要 | 缺少时 |
 | --- | --- | --- |
-| 本机 | Windows x64、.NET Framework 4.8 | Windows 11 和 Windows 10 1903 起自带 |
-| 本机 | OpenSSH 客户端 | 新版 Windows 通常自带，也可使用 Git for Windows 里的 SSH |
-| 本机 | Microsoft Edge WebView2 Runtime | Windows 11 自带。缺少时启动会询问，确认后从微软官网安装 |
+| Windows | Windows x64、.NET Framework 4.8 | Windows 11 和 Windows 10 1903 起自带 |
+| Windows | OpenSSH 客户端 | 新版 Windows 通常自带，也可使用 Git for Windows 里的 SSH |
+| Windows | Microsoft Edge WebView2 Runtime | Windows 11 自带。缺少时启动会询问，确认后从微软官网安装 |
 | Mac | macOS 13.3 或更高版本 | SSH 和其他组件系统都自带 |
 | 服务器 | Linux、Python 3.6+ | 多数发行版自带。缺少时显示安装命令 |
 | 服务器 | tmux，仅会话功能需要 | 征求同意后自动安装 |

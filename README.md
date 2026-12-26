@@ -48,9 +48,9 @@ Manage projects in tabs without memorizing tmux commands or shortcuts.
 
 ## Get started
 
-**Preview for Windows x64 and macOS**
+**[v0.3.0 Preview](https://github.com/nuskonghou/tmuxlens/releases/tag/v0.3.0) · Windows x64 and macOS**
 
-Download the ZIP for your system from **Releases**. There is nothing else to install. If you can already sign in to your server over SSH, TmuxLens is ready to use.
+TmuxLens now runs on macOS 13.3 and later. On both platforms, you can zoom the entire workspace. TmuxLens remembers your zoom level between sessions.
 
 - **Windows:** extract `TmuxLens-v0.3.0-win-x64.zip` and run `TmuxLens.exe`.
 - **Mac:** extract `TmuxLens-v0.3.0-macos-universal.zip`, move **TmuxLens** to Applications, and open it. The same app runs on Apple silicon and Intel.
@@ -71,9 +71,9 @@ You can also [build from source](#build-and-test).
 
 | | Needed | If it is missing |
 | --- | --- | --- |
-| PC | Windows x64 and .NET Framework 4.8 | Included in Windows 11 and in Windows 10 since version 1903 |
-| PC | OpenSSH client | Usually included in current Windows. The SSH that comes with Git for Windows also works |
-| PC | Microsoft Edge WebView2 Runtime | Included in Windows 11. Otherwise TmuxLens offers to install it from Microsoft at startup |
+| Windows | Windows x64 and .NET Framework 4.8 | Included in Windows 11 and in Windows 10 since version 1903 |
+| Windows | OpenSSH client | Usually included in current Windows. The SSH that comes with Git for Windows also works |
+| Windows | Microsoft Edge WebView2 Runtime | Included in Windows 11. Otherwise TmuxLens offers to install it from Microsoft at startup |
 | Mac | macOS 13.3 or later | SSH and everything else is included in macOS |
 | Server | Linux and Python 3.6+ | Included in most distributions. Otherwise the install command is shown |
 | Server | tmux, for sessions only | Installed after you confirm |
