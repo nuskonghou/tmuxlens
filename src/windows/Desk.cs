@@ -23,8 +23,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle(App.ProductName)]
 [assembly: AssemblyProduct(App.ProductName)]
 [assembly: AssemblyDescription("Workspace for remote coding agents and GPU jobs")]
-[assembly: AssemblyVersion("0.2.0.0")]
-[assembly: AssemblyFileVersion("0.2.0.0")]
+[assembly: AssemblyVersion("0.3.0.0")]
+[assembly: AssemblyFileVersion("0.3.0.0")]
 
 static class App {
     public const string ProductName = "TmuxLens";

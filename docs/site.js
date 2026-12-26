@@ -61,10 +61,11 @@ function layout(){
    download.textContent=pick('查看 GitHub 仓库','View on GitHub');
    download.href='https://github.com/nuskonghou/tmuxlens'+pick('/blob/main/README.zh-CN.md','');
  }
+ $('downloadMac').textContent=pick('下载 Mac 预览版','Download Mac preview');
  $('requirements').textContent=pick('连接要求与环境配置','Connection requirements');
- say('needs',pick('解压后直接运行，不用安装。平时能用 SSH 登录服务器就能用，需要密码、验证码或确认指纹时会弹窗询问。本机需要 OpenSSH、.NET Framework 4.8 和 WebView2，新版 Windows 通常自带，缺少 WebView2 时会询问是否安装。远端 Linux 服务器需要 Python 3.6 或更高版本，使用 Agent 前请先在服务器上安装并登录。','Extract and run, with nothing to install. If you can already sign in to your server over SSH, TmuxLens is ready to use. It asks for a password, code, or fingerprint approval when needed. Your PC needs OpenSSH, .NET Framework 4.8, and WebView2, which current Windows usually includes. If WebView2 is missing, TmuxLens offers to install it. Your Linux server needs Python 3.6 or later and the agents you want to use, already signed in.'));
+ say('needs',pick('解压后直接打开，不用安装。平时能用 SSH 登录服务器就能用，需要密码、验证码或确认指纹时会弹窗询问。Windows 需要 OpenSSH、.NET Framework 4.8 和 WebView2，新版系统通常自带，缺少 WebView2 时会询问是否安装。Mac 需要 macOS 13.3 或更高版本，Apple 芯片和 Intel 都支持。远端 Linux 服务器需要 Python 3.6 或更高版本，使用 Agent 前请先在服务器上安装并登录。','Extract and open, with nothing to install. If you can already sign in to your server over SSH, TmuxLens is ready to use. It asks for a password, code, or fingerprint approval when needed. Windows needs OpenSSH, .NET Framework 4.8, and WebView2, which current versions usually include. If WebView2 is missing, TmuxLens offers to install it. A Mac needs macOS 13.3 or later, on Apple silicon or Intel. Your Linux server needs Python 3.6 or later and the agents you want to use, already signed in.'));
  say('remote',pick('连接后自动检测 tmux。若未安装，会先征求同意再自动安装，普通账号也能装，不需要 sudo。也可跳过，直接使用文件传输和集群看板。集群监控基于 Slurm 调度数据，显示资源分配量。','If the server has no tmux, TmuxLens asks first and then installs it. Ordinary accounts work too, without sudo. You can also skip this and use files or the cluster dashboard. The optional Slurm dashboard shows scheduler allocations.'));
- $('note').textContent=pick('当前预览版未签名 · macOS 版即将推出','Unsigned preview · macOS coming soon');
+ $('note').textContent=pick('当前预览版未签名，首次打开需手动允许','Unsigned preview · Allow it the first time you open it');
  show(step);
 }
 function show(i){

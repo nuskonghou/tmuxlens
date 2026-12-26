@@ -1,6 +1,6 @@
 # <img src="docs/assets/tmuxlens.png" alt="" width="40" height="40"> <img src="docs/assets/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
-English · [简体中文](README.zh-CN.md) · [Website](https://nuskonghou.github.io/tmuxlens/?lang=en) · [Download for Windows x64](https://github.com/nuskonghou/tmuxlens/releases/download/v0.2.0/TmuxLens-v0.2.0-win-x64.zip) · [Product tour](docs/README.md) · [Get started](#get-started)
+English · [简体中文](README.zh-CN.md) · [Website](https://nuskonghou.github.io/tmuxlens/?lang=en) · [Download for Windows x64](https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-win-x64.zip) · [Download for Mac](https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-macos-universal.zip) · [Product tour](docs/README.md) · [Get started](#get-started)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
@@ -48,11 +48,19 @@ Manage projects in tabs without memorizing tmux commands or shortcuts.
 
 ## Get started
 
-**Windows x64 preview** · macOS coming soon
+**Preview for Windows x64 and macOS**
 
-Download `TmuxLens-v0.2.0-win-x64.zip` from **Releases**, extract it, and run `TmuxLens.exe`. There is nothing to install. If you can already sign in to your server over SSH, TmuxLens is ready to use.
+Download the ZIP for your system from **Releases**. There is nothing else to install. If you can already sign in to your server over SSH, TmuxLens is ready to use.
 
-This preview is unsigned, so Windows may show "Windows protected your PC" the first time. If the file came from this repository's Releases, choose **More info**, then **Run anyway**. You can also [build from source](#build-and-test).
+- **Windows:** extract `TmuxLens-v0.3.0-win-x64.zip` and run `TmuxLens.exe`.
+- **Mac:** extract `TmuxLens-v0.3.0-macos-universal.zip`, move **TmuxLens** to Applications, and open it. The same app runs on Apple silicon and Intel.
+
+This preview is unsigned, so your system warns you the first time. If the file came from this repository's Releases, you can allow it:
+
+- **Windows** shows "Windows protected your PC". Choose **More info**, then **Run anyway**.
+- **macOS** says that it cannot verify the app. Close the message, open **System Settings › Privacy & Security**, scroll down to **Security**, and choose **Open Anyway**.
+
+You can also [build from source](#build-and-test).
 
 1. **Connect to a server.** Enter the SSH command you normally use, such as `ssh -p 2222 user@host`. TmuxLens asks for a password, code, or fingerprint approval when needed. Choose English or 中文 on the start screen.
 2. **Get tmux.** If the server has no tmux, TmuxLens asks first and then installs it. Ordinary accounts work too, without sudo. You can also skip this and use files or the cluster dashboard.
@@ -66,16 +74,17 @@ This preview is unsigned, so Windows may show "Windows protected your PC" the fi
 | PC | Windows x64 and .NET Framework 4.8 | Included in Windows 11 and in Windows 10 since version 1903 |
 | PC | OpenSSH client | Usually included in current Windows. The SSH that comes with Git for Windows also works |
 | PC | Microsoft Edge WebView2 Runtime | Included in Windows 11. Otherwise TmuxLens offers to install it from Microsoft at startup |
+| Mac | macOS 13.3 or later | SSH and everything else is included in macOS |
 | Server | Linux and Python 3.6+ | Included in most distributions. Otherwise the install command is shown |
 | Server | tmux, for sessions only | Installed after you confirm |
 
 You don't install TmuxLens or anything else on the server. To use an agent, install it and sign in on the server first.
 
-**Installing tmux:** ordinary accounts get the [official static build](https://github.com/tmux/tmux-builds). Your PC downloads about 1.2 MB, and after a checksum it goes into `~/.local/bin/tmux` on the server. The server needs no internet access, and deleting that file uninstalls it. Root accounts use the system package manager and can fall back to the static build. x86_64 and ARM64 are supported. Install tmux yourself on other systems.
+**Installing tmux:** ordinary accounts get the [official static build](https://github.com/tmux/tmux-builds). Your computer downloads about 1.2 MB, and after a checksum it goes into `~/.local/bin/tmux` on the server. The server needs no internet access, and deleting that file uninstalls it. Root accounts use the system package manager and can fall back to the static build. x86_64 and ARM64 are supported. Install tmux yourself on other systems.
 
 **If a connection fails**, a window shows what SSH reported. Check that the same command signs in from a terminal first. Passwords are never written to disk. They stay in memory for reconnecting until you disconnect or close the app.
 
-The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus aliases and other options from `%USERPROFILE%\.ssh\config`. Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
+The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus aliases and other options from your SSH config (`%USERPROFILE%\.ssh\config` on Windows, `~/.ssh/config` on a Mac). Tabs on the same host share an SSH connection. TmuxLens runs a temporary Python process on the server and uses the default tmux socket.
 
 ![Connect to a server](docs/screenshots/start.png)
 
@@ -95,12 +104,15 @@ The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus al
 | Ctrl+Tab | Cycle through tabs |
 | Ctrl+Shift+P | Find an open tab |
 | Ctrl+F | Search the current conversation or Slurm list |
+| Ctrl++ / Ctrl+- / Ctrl+0 | Enlarge, shrink or reset the whole window |
 | Ctrl+/ | Show shortcuts |
+
+On a Mac, use ⌘ instead of Ctrl. Only Ctrl+Tab stays the same, and Ctrl+C always goes to the terminal.
 
 - **Search** includes collapsed sessions. Use the pane menu to pin, rename or split. Splitting changes the remote layout. Ending a session, window or pane stops the programs inside it and requires confirmation.
 - **Reading view** reconstructs Markdown, tables and formulas from Codex and Claude Code output. Expand commands to see their results. Switch to the terminal to review warnings or interact with a menu. The selection arrow shows the cursor position. Tab indicators rely on terminal output from open, connected tabs. Check external job results separately when an agent reports completion. Shells open directly in the terminal.
 - **The file panel** supports uploads, downloads and previews of images, plain text, Python and Markdown. Text previews show the first 256 KB. The image preview limit is 12 MB.
-- **Saved connections** live in `%LOCALAPPDATA%\TmuxLens\connections.json`. This file contains host names and SSH commands. Existing installations may continue using `%LOCALAPPDATA%\PaneDesk` to preserve connections and preferences. OpenSSH manages the private keys. Disconnect a host and close its tabs before editing or removing its saved connection.
+- **Saved connections** live in `%LOCALAPPDATA%\TmuxLens\connections.json`, or `~/Library/Application Support/TmuxLens/connections.json` on a Mac. This file contains host names and SSH commands. Existing Windows installations may continue using `%LOCALAPPDATA%\PaneDesk` to preserve connections and preferences. OpenSSH manages the private keys. Disconnect a host and close its tabs before editing or removing its saved connection.
 
 ## Slurm dashboard
 
@@ -119,6 +131,8 @@ The visible dashboard updates about once a minute. A manual refresh can reuse da
 
 ## Build and test
 
+### Windows
+
 Run these commands from the repository root on Windows x64. The source includes the WebView2 loader and frontend dependencies. Building uses the .NET Framework compiler. Tests also require Node.js. The scripts have been tested with PowerShell 7 and Node.js 24.
 
 ```powershell
@@ -126,13 +140,26 @@ Run these commands from the repository root on Windows x64. The source includes 
 .\scripts\test.ps1
 ```
 
-The release build writes `dist\TmuxLens.exe`. Running `.\scripts\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\scripts\release.ps1 -Version 0.2.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
+The release build writes `dist\TmuxLens.exe`. Running `.\scripts\build.ps1` alone puts the executable beside the source files. To build, test and package a version, run `.\scripts\release.ps1 -Version 0.3.0`. The ZIP and `SHA256SUMS.txt` appear in `dist\`. Use `-CheckPython` with the test or packaging script if a local Python 3 interpreter is available as `python`.
 
-The Windows workflow runs on pushes and pull requests. Pushing a version tag such as `v0.2.0` also produces a workflow artifact for manual release. Third-party notices are included in the portable ZIP and available from the start screen.
+### macOS
+
+Install Apple's Command Line Tools with `xcode-select --install`. Tests also require Node.js.
+
+```bash
+./scripts/build-mac.sh
+./scripts/test-mac.sh
+```
+
+The build writes `dist/TmuxLens.app` and `TmuxLens-v0.3.0-macos-universal.zip`. The Mac window is written in Swift and uses the WebKit and OpenSSH that come with macOS. The interface in `src/ui` and the server side in `src/remote` are the same on both systems.
+
+### Workflows
+
+Both workflows run on pushes and pull requests. The macOS workflow also drives the real window against a temporary SSH server. Pushing a version tag such as `v0.3.0` produces the packages for a manual release. Third-party notices are included and available from the start screen.
 
 ## License
 
-TmuxLens is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The Windows ZIP includes both `LICENSE` and `THIRD-PARTY-NOTICES.txt`.
+TmuxLens is available under the [MIT License](LICENSE). Bundled dependencies retain their own licenses. The Windows ZIP includes both `LICENSE` and `THIRD-PARTY-NOTICES.txt`. On a Mac, choose **Licenses** in the TmuxLens menu.
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">

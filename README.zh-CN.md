@@ -1,6 +1,6 @@
 # <img src="docs/assets/tmuxlens.png" alt="" width="40" height="40"> <img src="docs/assets/wordmark.svg" alt="TmuxLens" width="96" height="40">
 
-[English](README.md) · 简体中文 · [官网](https://nuskonghou.github.io/tmuxlens/) · [下载 Windows x64 预览版](https://github.com/nuskonghou/tmuxlens/releases/download/v0.2.0/TmuxLens-v0.2.0-win-x64.zip) · [产品导览](docs/README.md#简体中文) · [开始使用](#开始使用)
+[English](README.md) · 简体中文 · [官网](https://nuskonghou.github.io/tmuxlens/) · [下载 Windows x64 预览版](https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-win-x64.zip) · [下载 Mac 预览版](https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-macos-universal.zip) · [产品导览](docs/README.md#简体中文) · [开始使用](#开始使用)
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
@@ -48,11 +48,19 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 
 ## 开始使用
 
-**Windows x64 预览版** · macOS 版即将推出
+**Windows x64 与 macOS 预览版**
 
-从仓库的 **Releases** 下载 `TmuxLens-v0.2.0-win-x64.zip`，解压运行 `TmuxLens.exe`，不用安装。平时能用 SSH 登录服务器，就能直接用 TmuxLens。
+从仓库的 **Releases** 下载对应系统的 ZIP，不用另外安装别的东西。平时能用 SSH 登录服务器，就能直接用 TmuxLens。
 
-当前预览版未签名，Windows 首次运行时可能提示「已保护你的电脑」。确认文件来自本仓库的 Releases 后，点「更多信息」→「仍要运行」。也可以[从源码构建](#构建与测试)。
+- **Windows**　解压 `TmuxLens-v0.3.0-win-x64.zip`，运行 `TmuxLens.exe`。
+- **Mac**　解压 `TmuxLens-v0.3.0-macos-universal.zip`，把 **TmuxLens** 拖进「应用程序」再打开。Apple 芯片和 Intel 用同一个包。
+
+当前预览版未签名，首次打开时系统会提醒。确认文件来自本仓库的 Releases 后，可以这样放行：
+
+- **Windows** 提示「已保护你的电脑」时，点「更多信息」→「仍要运行」。
+- **macOS** 提示无法验证时，先关掉提示，打开「系统设置 › 隐私与安全性」，滚动到「安全性」，点「仍要打开」。
+
+也可以[从源码构建](#构建与测试)。
 
 1. **连接服务器。** 填写平时登录用的 SSH 命令，如 `ssh -p 2222 user@host`。需要密码、验证码或确认指纹时会弹窗询问。首页可选择中文或 English。
 2. **准备 tmux。** 服务器上没有 tmux 时会先征求同意，再自动安装。普通账号也能装，不需要 sudo。也可跳过，直接使用文件传输和 Slurm 看板。
@@ -66,6 +74,7 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 | 本机 | Windows x64、.NET Framework 4.8 | Windows 11 和 Windows 10 1903 起自带 |
 | 本机 | OpenSSH 客户端 | 新版 Windows 通常自带，也可使用 Git for Windows 里的 SSH |
 | 本机 | Microsoft Edge WebView2 Runtime | Windows 11 自带。缺少时启动会询问，确认后从微软官网安装 |
+| Mac | macOS 13.3 或更高版本 | SSH 和其他组件系统都自带 |
 | 服务器 | Linux、Python 3.6+ | 多数发行版自带。缺少时显示安装命令 |
 | 服务器 | tmux，仅会话功能需要 | 征求同意后自动安装 |
 
@@ -75,7 +84,7 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 
 **连不上时**会弹窗显示 SSH 的原始提示。请先在终端里确认同一条命令能登录。密码不会写入磁盘，程序打开期间留在内存里供断线重连，断开或关闭后清除。
 
-支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`，也支持 `%USERPROFILE%\.ssh\config` 里的别名和其他选项。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
+支持 `ssh -p 2222 user@host` 以及 `-J`、`-l`、`-i`，也支持本机 SSH config 里的别名和其他选项（Windows 在 `%USERPROFILE%\.ssh\config`，Mac 在 `~/.ssh/config`）。同一服务器的标签共用一条 SSH 连接，程序在远端启动临时 Python 进程，通过默认 tmux 套接字访问会话。
 
 ![连接服务器](docs/screenshots/start.zh-CN.png)
 
@@ -95,12 +104,15 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 | Ctrl+Tab | 切换标签 |
 | Ctrl+Shift+P | 查找已打开的标签 |
 | Ctrl+F | 搜索当前对话或 Slurm 列表 |
+| Ctrl++ / Ctrl+- / Ctrl+0 | 放大、缩小或恢复整个界面 |
 | Ctrl+/ | 查看快捷键 |
+
+在 Mac 上用 ⌘ 代替 Ctrl。只有 Ctrl+Tab 不变，Ctrl+C 始终发给终端。
 
 - **会话搜索**覆盖已折叠的旧会话。通过窗格菜单收藏、重命名或分屏。分屏会改变远端布局。结束会话、窗口或窗格会停止其中的程序，需要输入会话名确认。
 - **阅读视图**从 Codex 和 Claude Code 的终端文本还原 Markdown、表格和公式。点开命令查看输出。选项旁的箭头表示当前光标位置。核对警告详情或操作交互菜单时可切回「终端」。标签状态来自已打开且保持连接的终端输出。助手报告完成后，外部作业的结果仍需单独确认。普通 Shell 默认进入交互终端。
 - **文件面板**支持上传、下载和预览图片、普通文本、Python、Markdown。文本预览显示前 256 KB，图片预览上限为 12 MB。
-- **本机连接记录**保存在 `%LOCALAPPDATA%\TmuxLens\connections.json`，包括服务器名称和 SSH 命令。升级用户可能沿用原来的 `%LOCALAPPDATA%\PaneDesk` 目录，以保留连接和偏好。私钥由 OpenSSH 管理。断开服务器并关闭相关标签后，可编辑或移除本机连接记录。
+- **本机连接记录**保存在 `%LOCALAPPDATA%\TmuxLens\connections.json`，Mac 上是 `~/Library/Application Support/TmuxLens/connections.json`，包括服务器名称和 SSH 命令。Windows 升级用户可能沿用原来的 `%LOCALAPPDATA%\PaneDesk` 目录，以保留连接和偏好。私钥由 OpenSSH 管理。断开服务器并关闭相关标签后，可编辑或移除本机连接记录。
 
 ## Slurm 看板
 
@@ -121,6 +133,8 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 
 ## 构建与测试
 
+### Windows
+
 在 Windows x64 上进入仓库根目录，打开 PowerShell。源码内含前端依赖和 WebView2 加载器。构建使用 .NET Framework 编译器，测试还需 Node.js。脚本已在 PowerShell 7 和 Node.js 24 上验证。
 
 ```powershell
@@ -128,13 +142,26 @@ TmuxLens 是面向远程开发与科研实验的轻量级工作台。与 Codex�
 .\scripts\test.ps1
 ```
 
-发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\scripts\build.ps1` 会把程序放在源码目录。运行 `.\scripts\release.ps1 -Version 0.2.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
+发布构建生成 `dist\TmuxLens.exe`。直接运行 `.\scripts\build.ps1` 会把程序放在源码目录。运行 `.\scripts\release.ps1 -Version 0.3.0` 可完成构建、测试和打包，ZIP 和 `SHA256SUMS.txt` 位于 `dist\`。本机能通过 `python` 使用 Python 3 时，可在测试或打包命令后加 `-CheckPython`。
 
-Windows 工作流会在推送和提交拉取请求时运行。推送 `v0.2.0` 这样的版本标签还会生成供手动发布的构建产物。便携包附带第三方许可信息，也可在程序首页查看。
+### macOS
+
+先用 `xcode-select --install` 安装苹果的命令行工具。测试还需 Node.js。
+
+```bash
+./scripts/build-mac.sh
+./scripts/test-mac.sh
+```
+
+构建生成 `dist/TmuxLens.app` 和 `TmuxLens-v0.3.0-macos-universal.zip`。Mac 窗口用 Swift 编写，使用系统自带的 WebKit 和 OpenSSH。`src/ui` 里的界面和 `src/remote` 里的服务器端代码由两个系统共用。
+
+### 工作流
+
+两个工作流都会在推送和提交拉取请求时运行，macOS 工作流还会用真实窗口连接临时 SSH 服务器做测试。推送 `v0.3.0` 这样的版本标签会生成供手动发布的安装包。安装包附带第三方许可信息，也可在程序首页查看。
 
 ## 许可证
 
-TmuxLens 采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证。Windows 便携包内附 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`。
+TmuxLens 采用 [MIT 许可证](LICENSE)。第三方组件保留各自的许可证。Windows 便携包内附 `LICENSE` 和 `THIRD-PARTY-NOTICES.txt`，Mac 上可从 TmuxLens 菜单打开「组件许可」。
 
 <picture>
   <source media="(prefers-reduced-motion: reduce)" srcset="docs/assets/tmuxlens.png">
