@@ -11,6 +11,35 @@ const pure = read('ui/connect.js').split('const Login=')[0];
 const evaluate = tr => runInNewContext(pure + '\n({loginQuestion,pythonCommand,connectionView,loginView,setupPose})', { tr });
 const ui = evaluate(zh => zh);
 
+test('history clicks queue behind automatic refresh and keep the old scroll anchor', async () => {
+  const js=read('ui/app.js');
+  const app=js.slice(js.indexOf('function historyButton('),js.indexOf('setInterval(()=>poll(active)'));
+  const active={server:{online:true},pane:{cmd:'codex',agent:'Codex'},lines:320,rev:0,tag:'last'};
+  const table={earlier:{},transcript:{scrollTop:16,scrollHeight:680},latest:{},findBar:{hidden:true}};
+  const calls=[];
+  let resume;
+  const poll=runInNewContext(app+'\npoll',{
+    active,$:name=>table[name],document:{hidden:false},window:{getSelection:()=>({isCollapsed:true})},
+    identity:()=>({}),tr:zh=>zh,updateTitle(){},inputState(){},paintMenu(){},notify(){},
+    Reader:{interaction:()=>null,draw(){table.transcript.scrollHeight+=500}},
+    pinned:()=>false,ChatFind:{refresh(){}},
+    rpc:(_server,_op,q)=>{
+      calls.push(q.lines);
+      const data={history:620,command:'codex'};
+      if(calls.length===1)return new Promise(resolve=>resume=()=>resolve(data));
+      return Promise.resolve({...data,tag:'older',text:'older results'});
+    }
+  });
+  const pending=poll(active);
+  table.earlier.onclick();table.earlier.onclick();
+  assert.equal(table.earlier.disabled,true);
+  resume();await pending;await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,[320,820]);
+  assert.equal(table.transcript.scrollTop,516);
+  assert.equal(table.earlier.disabled,true);
+  assert.match(table.earlier.textContent,/tmux/);
+});
+
 test('sign-in zoom defaults to 125% and stays independent of the workspace', () => {
   const navigation=read('ui/navigation.js');
   const start={hidden:false}, saved=new Map(), sent=[], notices=[];

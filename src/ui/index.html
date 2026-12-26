@@ -78,6 +78,10 @@
       </div>
       <div id="jumpWrap"><button id="latest" hidden><span data-i="down"></span>回到底部</button></div>
       <div id="bottom">
+        <div id="agentMenu" hidden>
+          <div class="bar"><b id="menuLabel"></b><span class="spacer"></span><button id="menuCancel">Esc</button><button id="menuConfirm"></button></div>
+          <div id="menuRows" class="scroll"></div>
+        </div>
         <div id="keys"><span id="kind"></span><span id="live"></span><span class="spacer"></span>
           <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="Up">↑</button><button data-key="Down">↓</button><button data-key="Left">←</button><button data-key="Right">→</button><button data-key="Enter" title="直接向窗格发送回车">↵</button><button data-key="C-c" title="向当前窗格发送 Ctrl+C">Ctrl+C</button>
         </div>
@@ -92,7 +96,11 @@
     </section>
   </main>
   <aside id="files" hidden>
-    <div class="fileTitle"><b>远程文件</b><span class="spacer"></span><button class="icon" id="refreshFiles" data-i="reload" title="刷新文件列表"></button><button class="icon" id="closeFiles" data-i="x" title="关闭文件列表"></button></div>
+    <div class="fileTitle"><b>远程文件</b><span class="spacer"></span>
+      <button class="icon" id="newFile" data-i="filePlus" title="新建文件" aria-label="新建文件" disabled></button>
+      <button class="icon" id="newFolder" data-i="folderPlus" title="新建文件夹" aria-label="新建文件夹" disabled></button>
+      <button class="icon" id="refreshFiles" data-i="reload" title="刷新文件列表"></button><button class="icon" id="closeFiles" data-i="x" title="关闭文件列表"></button>
+    </div>
     <div class="dirbar"><button class="icon" id="parent" data-i="up" title="上级目录"></button><input id="directory" spellcheck="false" title="输入远程目录并回车"></div>
     <div class="fileOps"><button id="here">窗格目录</button><button id="dotfiles">显示隐藏文件</button></div>
     <div class="previewHint" title="图片、TXT、Python 和 Markdown 支持只读预览。其他格式点击文件名下载。">点击文件名预览，或点 <span data-i="download"></span> 下载</div>
@@ -156,7 +164,7 @@
   <div class="linkHead"><span class="mascot" aria-hidden="true"></span><div><small id="failureStep"></small><b id="failureTitle"></b></div><button type="button" class="icon" id="failureClose" data-i="x" title="关闭"></button></div>
   <p id="failureText"></p><pre id="failureDetail"></pre><button class="primary" id="failureRetry"></button>
 </dialog>
-<dialog id="tmuxTools"></dialog><dialog id="resourceDetail"></dialog>
+<dialog id="tmuxTools"></dialog><dialog id="resourceDetail"></dialog><dialog id="fileTools"></dialog>
 <script src="locale.js"></script>
 <script src="marked.js"></script><script src="purify.js"></script><script src="highlight.js"></script>
 <script src="katex.js"></script><script src="xterm.js"></script><script src="unicode.js"></script>

@@ -110,8 +110,10 @@ The app accepts `ssh -p 2222 user@host` as well as `-J`, `-l`, and `-i`, plus al
 On a Mac, use ⌘ instead of Ctrl. Only Ctrl+Tab stays the same, and Ctrl+C always goes to the terminal.
 
 - **Search** includes collapsed sessions. Use the pane menu to pin, rename or split. Splitting changes the remote layout. Ending a session, window or pane stops the programs inside it and requires confirmation.
-- **Reading view** reconstructs Markdown, tables and formulas from Codex and Claude Code output. Expand commands to see their results. Switch to the terminal to review warnings or interact with a menu. The selection arrow shows the cursor position. Tab indicators rely on terminal output from open, connected tabs. Check external job results separately when an agent reports completion. Shells open directly in the terminal.
-- **The file panel** supports uploads, downloads and previews of images, plain text, Python and Markdown. Text previews show the first 256 KB. The image preview limit is 12 MB.
+- **New terminal** in **Manage tmux** lets you open Shell, Codex or Claude Code in a new window in the selected session and directory. Ctrl+D still opens a shell directly.
+- **Agent menus** appear in chat. Type `/` in an empty composer to see the remote agent’s commands. The command name syncs as you type. Arguments stay local until you send. Use ↑ ↓ to navigate, Enter to confirm and Esc to cancel. Switch to Terminal for other interactive prompts.
+- **Reading view** reconstructs Markdown, tables and formulas from terminal output. Expand commands to see their results. Load earlier messages at the top of the conversation, up to the history retained by tmux. Check external job results separately when an agent reports completion.
+- **The file panel** lets you create and delete remote files and folders. To delete a nonempty folder, type its name to confirm permanent removal. Upload, download and preview images, plain text, Python and Markdown. Text previews show the first 256 KB. The image preview limit is 12 MB.
 - **Saved connections** live in `%LOCALAPPDATA%\TmuxLens\connections.json`, or `~/Library/Application Support/TmuxLens/connections.json` on a Mac. This file contains host names and SSH commands. Existing Windows installations may continue using `%LOCALAPPDATA%\PaneDesk` to preserve connections and preferences. OpenSSH manages the private keys. Disconnect a host and close its tabs before editing or removing its saved connection.
 
 ## Slurm dashboard

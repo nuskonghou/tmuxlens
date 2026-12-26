@@ -127,12 +127,16 @@ def panes():
         result.append(p)
     return result
 
-def check(req, writing=False):
+def check(req, writing=False, history=False):
     pid = req['pane']
     if not re.fullmatch(r'%\d+',pid): raise ValueError(tr('窗格标识无效','Invalid pane ID.'))
-    current = parse_pane(run('display-message','-p','-t',pid,FORMAT).rstrip('\n'))
+    fmt = '#{history_size}\t'+FORMAT if history else FORMAT
+    line = run('display-message','-p','-t',pid,fmt).rstrip('\n')
+    if history: count,_,line=line.partition('\t')
+    current = parse_pane(line)
     if not current or current['token'] != req['token']:
         raise ValueError(tr('原窗格已结束或节点有变化，请刷新列表后重新选择。','The pane closed or the host changed. Refresh the list and select the pane again.'))
+    if history: current['history']=int(count) if count.isdigit() else None
     if writing:
         if current['mode']: raise ValueError(tr('窗格正处于 tmux 复制模式，请先在原终端退出该模式。','This pane is in tmux copy mode. Exit copy mode in the terminal first.'))
         if current['cmd'] != req['command']:
@@ -236,36 +240,64 @@ def new_session(*args):
     colors=('if-shell','-F','#{==:#{default-terminal},screen}','set -g default-terminal screen-256color',';') if own else ()
     return run(*colors,'new-session','-d','-P','-F','#{pane_id}',*args).strip()
 
+def launch_command(launch):
+    if launch=='bash': return SHELL
+    if launch not in ('codex','claude'): raise ValueError(tr('无效程序','Invalid program.'))
+    import shlex
+    program=shutil.which(launch) or shutil.which(launch,path=os.path.join(HOME,'.local','bin'))
+    if not program and not login_which(launch):
+        raise ValueError(tr('这台服务器上还没有安装 '+launch+'。请先新建 Shell，在里面安装并登录。',launch+' is not installed on this server. Start a shell, then install it and sign in there.'))
+    startup=[program] if program else [user_shell(),'-lic',launch]
+    return 'exec '+' '.join(shlex.quote(word) for word in startup)
+
 def add_shell(q):
+    launch=q.get('launch','bash')
+    command=launch_command(launch)
     if q.get('pane'):
         p=check(q)
         sid=q['sid']
         if not re.fullmatch(r'\$\d+',sid): raise ValueError(tr('会话标识已失效。','This session ID is no longer valid.'))
         sources=run('list-panes','-s','-t',sid,'-F','#{pane_id}').splitlines()
         if p['id'] not in sources: raise ValueError(tr('窗格已经移动，请刷新后重试。','The pane moved. Refresh and try again.'))
-        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],SHELL).strip()
+        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],command).strip()
     else:
         name='tmuxlens-'+uuid.uuid4().hex[:6]
-        pid=new_session('-s',name,'-c',HOME,'-x','110','-y','30',SHELL)
+        pid=new_session('-s',name,'-c',HOME,'-x','110','-y','30',command)
     created=parse_pane(run('display-message','-p','-t',pid,FORMAT).rstrip('\n'))
     if not created:raise ValueError(tr('终端启动失败，请刷新会话列表。','Could not start the terminal. Refresh the session list.'))
     created.pop('tty')
-    created['agent']=''
+    created['agent']={'codex':'Codex','claude':'Claude'}.get(launch,'')
     if q.get('pane'):
         created['sid']=sid
         created['session']=q['session']
     return created
 
 def snapshot(q):
-    p = check(q)
-    limit = min(max(int(q.get('lines',250)), 30), 4000)
+    p = check(q,history=True)
+    limit = min(max(int(q.get('lines',250)), 30), 16000)
     flags = '-ep' if q.get('raw') else '-epJ'
     text = run('capture-pane',flags,'-S','-'+str(limit),'-t',p['id']).rstrip('\n')
-    if len(text)>850000: text = text[-850000:]
+    clipped=len(text)>850000
+    if clipped: text = text[-850000:]
     digest = hashlib.sha256(text.encode('utf8')).hexdigest()
-    result = dict(tag=digest, path=p['path'], command=p['cmd'], mode=p['mode'])
+    result = dict(tag=digest,path=p['path'],command=p['cmd'],mode=p['mode'],
+                  history=p['history'],clipped=clipped)
     if digest != q.get('tag'): result['text'] = text
     return result
+
+def edit_command(q):
+    # Only mirror a slash command name. Arguments and ordinary drafts stay local.
+    old,new=q['before'],q['after']
+    for word in (old,new):
+        if word and not re.fullmatch(r'/[A-Za-z0-9_.:-]{0,100}',word):
+            raise ValueError(tr('命令名无效。','Invalid command name.'))
+    p=check(q,True)
+    if not agent(p['cmd'],p['tty']):
+        raise ValueError(tr('请在 Agent 对话中使用 / 命令。','Use slash commands in an agent session.'))
+    common=len(os.path.commonprefix([old,new]))
+    data=b'\x7f'*(len(old)-common)+new[common:].encode('ascii')
+    if data: send_bytes(p['id'],data)
+    return True
 
 def send_text(q):
     p = check(q, True)
@@ -348,6 +380,9 @@ def preview_file(q):
                     encoding='UTF-8' if encoding=='utf-8-sig' else encoding.upper())
     raise ValueError(tr('文件可能是二进制内容，或编码无法识别。','This file may be binary or use an unsupported text encoding.'))
 
+def entry_id(info):
+    return '%s:%s:%s' % (info.st_dev,info.st_ino,info.st_ctime_ns)
+
 def listing(q):
     path = resolve(q['path'])
     result = []
@@ -356,16 +391,56 @@ def listing(q):
         for item in entries:
             if not q.get('hidden') and item.name.startswith('.'): continue
             try:
-                isdir = item.is_dir()
-                if not isdir and not item.is_file(): continue
-                size = 0 if isdir else item.stat().st_size
+                # Windows DirEntry.stat omits the file ID. Match the deletion check there too.
+                info = os.lstat(item.path) if os.name=='nt' else item.stat(follow_symlinks=False)
+                link = stat.S_ISLNK(info.st_mode)
+                isdir = item.is_dir() if link else stat.S_ISDIR(info.st_mode)
+                if not isdir and not link and not stat.S_ISREG(info.st_mode): continue
+                size = 0 if isdir else info.st_size
             except OSError: continue
-            result.append([item.name, isdir, size])
+            result.append([item.name, isdir, size, entry_id(info), link])
             if len(result) == 3000:
                 truncated = True
                 break
     result.sort(key=lambda r:(not r[1], r[0].lower()))
     return dict(path=path,parent=os.path.dirname(path),items=result,truncated=truncated)
+
+def change_file(q):
+    name=q['name']
+    if not isinstance(name,str) or not name.strip() or name in ('.','..') or re.search(r'[/\x00-\x1f\x7f]',name):
+        raise ValueError(tr('请输入单个名称，不含 / 或控制字符。','Enter one name without / or control characters.'))
+    parent=resolve(q['path'])
+    if not q['path'] or not os.path.isabs(q['path']): raise ValueError(tr('请重新打开目录。','Reopen the folder.'))
+    target=os.path.join(parent,name)
+    action=q['action']
+    if action in ('file','folder'):
+        try:
+            if action=='folder': os.mkdir(target)
+            else:
+                with open(target,'xb'): pass
+        except FileExistsError:
+            raise ValueError(tr('同名文件或文件夹已存在。','A file or folder with that name already exists.'))
+        return True
+    if action!='delete' or q.get('confirm')!=name:
+        raise ValueError(tr('请确认要删除的名称。','Confirm the name to delete.'))
+    info=os.lstat(target)
+    if q.get('entry')!=entry_id(info):
+        raise ValueError(tr('目标已经改变，请刷新文件列表。','The item changed. Refresh the file list.'))
+    if stat.S_ISDIR(info.st_mode):
+        try:
+            os.rmdir(target)
+        except OSError as error:
+            import errno
+            if error.errno not in (errno.ENOTEMPTY,errno.EEXIST): raise
+            if not q.get('recursive'): return {'notEmpty':True}
+            if not shutil.rmtree.avoids_symlink_attacks or os.path.ismount(target):
+                raise ValueError(tr('无法安全删除此目录。','This folder cannot be removed safely.'))
+            shutil.rmtree(target)
+    elif stat.S_ISREG(info.st_mode) or stat.S_ISLNK(info.st_mode):
+        os.unlink(target)
+    else:
+        raise ValueError(tr('不支持删除此类型。','Unsupported file type.'))
+    return True
 
 def publish(temp, target):
     """Move an upload into place without replacing an existing file."""
@@ -977,6 +1052,7 @@ def rpc(q):
         if '\r' in q['data']:monitor.submit(q)
         return value
     if op=='snapshot': return snapshot(q)
+    if op=='command': return edit_command(q)
     if op=='send':
         value=send_text(q)
         if q.get('submit'):monitor.submit(q)
@@ -988,23 +1064,16 @@ def rpc(q):
         if q['key']=='Enter':monitor.submit(q)
         return True
     if op=='files': return listing(q)
+    if op=='file-change': return change_file(q)
     if op=='preview': return preview_file(q)
     if op=='create':
         name = q['name'].strip()
         if not re.fullmatch(r'[\w-]{1,60}',name): raise ValueError(tr('会话名仅支持字母、汉字、数字、下划线和短横线。','Session names must contain 1–60 letters, digits, underscores or hyphens.'))
         launch = q['launch']
-        if launch not in ('bash','codex','claude'): raise ValueError(tr('无效程序','Invalid program.'))
         cwd = resolve(q['path'] or HOME)
         if not os.path.isdir(cwd): raise ValueError(tr('工作目录不存在','The working directory does not exist.'))
-        if launch!='bash':
-            program=shutil.which(launch) or shutil.which(launch,path=os.path.join(HOME,'.local','bin'))
-            startup=[program] if program else [user_shell(),'-lic',launch]
-            if not program and not login_which(launch):
-                raise ValueError(tr('这台服务器上还没有安装 '+launch+'。请先新建 Shell，在里面安装并登录。',launch+' is not installed on this server. Start a shell, then install it and sign in there.'))
         args=['-s',name,'-c',cwd,'-x','150','-y','42']
-        if launch!='bash':
-            import shlex
-            args.append('exec '+' '.join(shlex.quote(word) for word in startup))
+        if launch!='bash': args.append(launch_command(launch))
         return new_session(*args)
     return transfer(q)
 

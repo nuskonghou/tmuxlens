@@ -6,6 +6,62 @@ function dialogHead(box,title){
   const h=el('div','fileTitle');
   h.append(el('b','',title),el('span','spacer'),action('x',tr('关闭','Close'),()=>box.close()));return h;
 }
+function fileDialog(action,item){
+  const s=current,path=s.folder,epoch=s.epoch,box=$('fileTools');
+  const deleting=action==='delete',folder=action==='folder';
+  if(!s.online||!path||$('upload').disabled||item&&(item.server!==s||item.path!==path))return;
+  const title=deleting?(item.link?tr('删除链接','Delete link'):item.isdir?tr('删除文件夹','Delete folder'):tr('删除文件','Delete file')):
+    folder?tr('新建文件夹','New folder'):tr('新建文件','New file');
+  const form=el('form'),field=el('input'),label=el('label'),err=el('p','manageError');
+  const target=deleting?path.replace(/\/$/,'')+'/'+item.name:path;
+  const note=el('p','note',deleting?(item.link?tr('只删除链接，保留链接指向的内容。','Only the link will be removed. Its target will be kept.'):
+    tr('将直接从服务器删除，无法撤销。','This will be permanently removed from the server.')):'');
+  const cancel=textButton(tr('取消','Cancel'),()=>box.close(),'outline');
+  const submit=el('button','primary'+(deleting?' critical':''),deleting?tr('删除','Delete'):tr('创建','Create'));
+  const controls=el('div','controls');controls.append(cancel,submit);
+  label.textContent=folder?tr('文件夹名称','Folder name'):tr('文件名','File name');
+  field.autocomplete='off';field.spellcheck=false;label.append(field);label.hidden=field.disabled=deleting;
+  field.required=true;
+  form.append(el('div','fileTarget',s.name+'  ·  '+target),note,label,err,controls);
+  box.replaceChildren(dialogHead(box,title),form);
+  box.oncancel=e=>{if(submit.disabled)e.preventDefault()};
+  let recursive=false;
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(submit.disabled)return;
+    if(s!==current||!s.online||s.epoch!==epoch||s.folder!==path){
+      err.textContent=tr('目录或连接已变化，请重新打开。','The folder or connection changed. Reopen this dialog.');return;
+    }
+    if(recursive&&field.value!==item.name){
+      err.textContent=tr('文件夹名称不匹配。','Folder name does not match.');return;
+    }
+    const name=deleting?item.name:field.value;
+    err.textContent='';
+    submit.disabled=cancel.disabled=box.querySelector('.icon').disabled=true;
+    field.readOnly=true;
+    try{
+      const result=await rpc(s,'file-change',{path,name,action,entry:item?.entryId,confirm:item?.name,recursive});
+      if(result?.notEmpty){
+        recursive=true;
+        note.textContent=tr('此文件夹不为空。继续会永久删除其中所有文件和子目录。','This folder is not empty. Continuing will permanently delete all its contents.');
+        label.firstChild.textContent=tr('输入文件夹名称确认删除','Type the folder name to confirm');
+        field.placeholder=item.name;label.hidden=field.disabled=false;field.focus();
+        submit.textContent=tr('删除全部内容','Delete all contents');return;
+      }
+      box.close();
+      if(current===s&&s.folder===path&&!$('files').hidden){
+        if(!deleting&&name.startsWith('.')){s.showHidden=true;$('dotfiles').classList.add('on')}
+        listDir(path,!!active?.follow);
+      }
+      notify((deleting?tr('已删除 ','Deleted '):tr('已创建 ','Created '))+name);
+    }catch(error){err.textContent=errorMessage(error)}
+    finally{submit.disabled=cancel.disabled=box.querySelector('.icon').disabled=field.readOnly=false}
+  };
+  box.showModal();(deleting?cancel:field).focus();
+}
+$('newFile').onclick=()=>fileDialog('file');
+$('newFolder').onclick=()=>fileDialog('folder');
+
 const Hosts=(()=>{
   const box=$('connections');
   let editing=null;
@@ -182,14 +238,28 @@ const TmuxUI=(()=>{
     const options=el('div','starTools');
     options.append(textButton(pinned(s,p.session)?tr('★ 取消收藏','★ Unpin'):tr('☆ 收藏会话','☆ Pin session'),()=>{star(s,p.session,!pinned(s,p.session));open(p)},'outline'),
       textButton(tr('打开窗格','Open pane'),()=>{box.close();openTab(s,p)},'outline'),
-      textButton(tr('新开终端','New terminal'),async()=>{
-        box.close();openTab(s,p);await newShell();
-      },'primary'));
+      textButton(tr('新开终端','New terminal'),()=>chooseProgram(s,p),'primary'));
     box.append(options);
     section(tr('会话','Session'),['session-name','end-session']);
     section(tr('窗口','Window'),['window-name','end-window']);
     section(tr('窗格','Pane'),['horizontal','vertical','end-pane']);
     box.append(el('p','note',tr('分屏和重命名会同步到远程 tmux。只想关闭本地视图时，请点标签上的 ×。','Splits and renames affect remote tmux. To close just the local tab, use ×.')));
+  }
+  function chooseProgram(s,p){
+    box.replaceChildren(dialogHead(box,tr('新开终端','New terminal')),
+      el('div','managePath',s.name+'  ·  '+p.session+'  ·  '+short(p.path,s)),
+      el('p','note',tr('选择在此会话的新窗口中启动的程序。','Choose a program for a new window in this session.')));
+    const row=el('div','programOptions');
+    for(const item of $('launch').options){
+      const b=textButton(item.textContent,()=>{
+        box.close();
+        if(s===current)newShell(p,item.value);
+      },'outline');
+      b.dataset.launch=item.value;
+      b.prepend(icon(item.value==='bash'?'terminal':item.value));row.append(b);
+    }
+    box.append(row,textButton(tr('返回','Back'),()=>open(p)));
+    row.firstChild.focus();
   }
   function ask(s,p,kind){
     const end=kind.startsWith('end-'),split=kind==='horizontal'||kind==='vertical';

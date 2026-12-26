@@ -3,7 +3,7 @@
 .landing .brand{margin-bottom:28px;flex-wrap:wrap}
 #language{display:flex;align-items:center;gap:2px;margin-left:auto;padding:3px 3px 5px;clip-path:var(--step);
   background:#dcece4;box-shadow:inset 0 -2px #b6d4c6}
-#language button{border-radius:0;padding:6px 12px;min-height:31px;font:600 13px/1.4 var(--mono);letter-spacing:0;color:#365e50;
+#language button{transition:none;border-radius:0;padding:6px 12px;min-height:31px;font:600 13px/1.4 var(--mono);letter-spacing:0;color:#365e50;
   clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
 #language button:hover{background:#f8fffb}
 #language button[aria-pressed=true]{background:#087153;color:white;box-shadow:inset 0 -3px #054937,inset 0 2px #22926f}
@@ -40,6 +40,25 @@
 .chooseProfile small{font:12px var(--mono);color:var(--muted)}
 .positive{color:var(--green);padding:0 10px}
 .controls{justify-content:flex-end;gap:9px;margin-top:16px}
+.programOptions{display:flex;flex-wrap:wrap;gap:8px;margin:18px 0 12px}
+.programOptions button{flex:1;min-height:44px;color:var(--green)}
+.programOptions button[data-launch=claude] svg{color:#cf6935}
+#agentMenu{margin:6px 0 0;border:1px solid #bed9cc;border-radius:11px;background:#f6faf8;overflow:hidden}
+#agentMenu .bar{display:flex;align-items:center;gap:6px;padding:5px 10px;font-size:12px;color:var(--green);border-bottom:1px solid var(--edge)}
+#menuConfirm{background:var(--green);color:white}
+#menuRows{position:relative;max-height:min(28vh,268px);padding:5px;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
+#menuRows div{padding-inline:8px;border-radius:5px}
+#menuRows .selected{background:#d8eee3;color:#084b36;font-weight:600}
+#fileTools{width:min(440px,94vw);min-width:0}
+.fileTarget{background:var(--side);padding:10px 12px;border-radius:8px;font:13px/1.5 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
+#fileTools .note:not(:empty),#fileTools label{margin-top:12px}
+#fileTools .note{font-size:14px}
+#files .fileTitle{gap:2px}
+#files .fileTitle .icon{width:28px}
+.entry .removeFile{opacity:0}
+.entry:hover .removeFile,.entry:focus-within .removeFile{opacity:1}
+.entry .removeFile:hover,.entry .removeFile:focus-visible{color:#b13725;background:#ffebe7}
+@media(hover:none){.entry .removeFile{opacity:1}}
 .controls button.primary,.starTools button.primary{width:auto;margin:0;padding-inline:17px}
 .note,.managePath{font-size:12px;color:#647871;line-height:1.7}
 #profileError,.manageError,#tmuxTools .danger{color:#af4636;font-size:13px}

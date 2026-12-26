@@ -102,28 +102,64 @@ const Reader=(()=>{
     });
     return {text,math,pattern:new RegExp(id+'(\\d+)PDEND','g')};
   }
-  function renderMath(root,protectedText){
-    if(!protectedText.math.length)return;
+  // Infer only compact indexed variables and comparison chains in prose.
+  // Do this after Markdown so filenames, links and code are never rewritten.
+  const mathSymbols={'≈':'approx','≠':'ne','≤':'le','≥':'ge','→':'to','∝':'propto','φ':'varphi','ϕ':'phi','θ':'theta','α':'alpha','β':'beta','γ':'gamma','λ':'lambda','σ':'sigma','μ':'mu','π':'pi','δ':'delta','τ':'tau','ρ':'rho','ω':'omega','ψ':'psi'};
+  const symbol='[a-zA-Zφϕθαβγλσμπδτρωψ]',indexed=symbol+'_(?:\\{[a-zA-Z0-9]{1,6}\\}|'+symbol+'{1,2}|\\d{1,3})';
+  const term='(?:'+indexed+'|'+symbol+'|\\d{1,4})';
+  const implicit=new RegExp('(?<![\\w./\\\\$@-])(?:'+term+'(?:[ \\t]*[≈≠≤≥→∝][ \\t]*'+term+'){1,8}|'+indexed+')(?![\\w/\\\\$-]|\\.\\w)','gu');
+  function inlineMath(value){
+    return Array.from(value.matchAll(implicit),m=>({
+      index:m.index,original:m[0],big:false,
+      value:m[0].replace(/_([a-zA-Z]{1,2}|\d{1,3})/g,'_{$1}').replace(/[≈≠≤≥→∝φϕθαβγλσμπδτρωψ]/g,c=>'\\'+mathSymbols[c]+' ')
+    }));
+  }
+  function renderMath(root,protectedText,infer){
     const walk=document.createTreeWalker(root,NodeFilter.SHOW_TEXT);
     const matches=[];
     while(walk.nextNode()){
-      if(walk.currentNode.nodeValue.includes('PDMATH'))matches.push(walk.currentNode);
+      if(/PDMATH|[_≈≠≤≥→∝]/.test(walk.currentNode.nodeValue))matches.push(walk.currentNode);
     }
     for(const node of matches){
       const frag=document.createDocumentFragment(),value=node.nodeValue;
-      let start=0;
+      const formulas=[];
+      if(infer&&!node.parentElement.closest('pre,code,a')&&value.length<50000)formulas.push(...inlineMath(value).slice(0,80));
       for(const match of value.matchAll(protectedText.pattern)){
-        const eq=protectedText.math[Number(match[1])];if(!eq)continue;
-        frag.append(value.slice(start,match.index));
+        const eq=protectedText.math[Number(match[1])];
+        if(eq)formulas.push({...eq,index:match.index,length:match[0].length});
+      }
+      if(!formulas.length)continue;
+      let start=0;
+      for(const eq of formulas.sort((a,b)=>a.index-b.index)){
+        frag.append(value.slice(start,eq.index));
         const span=el('span',eq.big?'equation':'formula');
         try{
           if(node.parentElement.closest('pre,code')||eq.value.length>10000)throw Error();
           katex.render(eq.value,span,{displayMode:eq.big,throwOnError:true,trust:false,strict:'ignore',maxExpand:500,maxSize:25,output:'htmlAndMathml'});
         }catch{span.textContent=eq.original;span.className='literalMath'}
         frag.append(span);
-        start=match.index+match[0].length;
+        start=eq.index+(eq.length??eq.original.length);
       }
       frag.append(value.slice(start));node.replaceWith(frag);
+    }
+  }
+  function letterLists(area){
+    for(const paragraph of area.querySelectorAll('p')){
+      const lines=[[]];
+      for(const node of paragraph.childNodes){
+        if(node.nodeName==='BR')lines.push([]);
+        else lines.at(-1).push(node);
+      }
+      if(lines.length<2)continue;
+      const letters=lines.map(row=>row[0]?.nodeType===3&&row[0].data.match(/^\s*([a-zA-Z])\.\s+/)?.[1]);
+      if(!letters[0]||!letters.every((c,i)=>c&&c.charCodeAt(0)===letters[0].charCodeAt(0)+i))continue;
+      const list=el('ol');list.type=letters[0]<'a'?'A':'a';
+      list.start=letters[0].toLowerCase().charCodeAt(0)-96;
+      for(const row of lines){
+        row[0].data=row[0].data.replace(/^\s*[a-zA-Z]\.\s+/,'');
+        const li=el('li');li.append(...row);list.append(li);
+      }
+      paragraph.replaceWith(list);
     }
   }
   function copyButton(text){
@@ -132,7 +168,7 @@ const Reader=(()=>{
     });
     b.classList.add('copyAction');return b;
   }
-  function renderMarkdown(source){
+  function renderMarkdown(source,infer=false){
     const area=el('div','markdown');
     if(!source.trim())return area;
     const safe=protect(source);
@@ -152,7 +188,8 @@ const Reader=(()=>{
         link.title=tr('点击复制 ','Click to copy ')+url;
         link.onclick=()=>local('copy',{text:url}).then(()=>notify(tr('链接已复制','Link copied'))).catch(e=>notify(errorMessage(e)));
       }
-      renderMath(area,safe);
+      if(infer)letterLists(area);
+      renderMath(area,safe,infer);
       for(const table of area.querySelectorAll('table')){
         const wrap=el('div','tableWrap scroll');table.replaceWith(wrap);wrap.append(table);
       }
@@ -359,7 +396,7 @@ const Reader=(()=>{
       }else if(block.type==='reply'){
         row=el('section','response');
         const heading=el('div','who');heading.append(mark(p),el('b','',program(p)),copyButton(block.text));
-        row.append(heading,renderMarkdown(block.text));
+        row.append(heading,renderMarkdown(block.text,true));
       }else if(block.type==='choices'){
         row=el('div','choiceList',block.text);
       }else if(['recap','draft','agent','splash'].includes(block.type)){
@@ -383,5 +420,53 @@ const Reader=(()=>{
     }
     while(out.children.length>count)out.lastChild.remove();
   }
-  return {draw,messages,renderMarkdown};
+  function commandLine(text){
+    const lines=strip(text).trimEnd().split('\n').slice(-45);
+    for(let i=lines.length-1;i>=0;i--){
+      const cmd=lines[i].match(/^\s*[›❯»>]\s*(\/[\w.:-]{1,100})\s*$/);
+      if(cmd)return cmd[1];
+    }
+    return '';
+  }
+  // Look only at the tail of the current pane. Older questions and lists stay in history.
+  function interaction(text,slash=false){
+    const raw=text.trimEnd().split('\n'),from=Math.max(0,raw.length-45);
+    const lines=raw.slice(from).map(s=>strip(s).trimEnd());
+    const marker=/^\s*[│┃]?\s*[❯›»▶>](?:\s|$)/;
+    const hint=/enter (?:to )?(?:select|confirm|continue|submit|accept)|esc (?:to )?(?:cancel|exit|go back)|↑\s*↓|↑\/↓|回车(?:确认|选择)|上下键/i;
+    const slashRow=/^\s*[│┃]?\s*(?:[❯›»▶>]\s*)?\/[\w.:-]+(?:\s|$)/;
+    let start=-1;
+    if(slash){
+      const prompt=lines.findLastIndex(l=>/^\s*[❯›»>]\s*\/[\w.:-]*\s*$/.test(l));
+      const first=lines.findIndex((l,i)=>slashRow.test(l)&&i>=prompt);
+      start=prompt>=0?prompt:first;
+      // Some agents put suggestions above the prompt.
+      if(start>=0)while(start>0&&(slashRow.test(lines[start-1])||rule.test(lines[start-1].trim())||!lines[start-1].trim()))start--;
+    }else{
+      const cursor=lines.findLastIndex(l=>marker.test(l));
+      const help=lines.findLastIndex(l=>hint.test(l));
+      const last=lines.length-1;
+      if(cursor>=0&&lines.slice(cursor+1).some(l=>/^\s*[⏺●•]\s/.test(l)||shortcut.test(l.trim())))return null;
+      if(help>=last-3&&help>=0&&cursor<0){
+        start=help;
+        while(start>0&&lines[start-1].trim()&&!rule.test(lines[start-1].trim())&&help-start<14)start--;
+      }else if(help>=last-3&&help>=0&&cursor>=0&&help>=cursor){
+        start=cursor;
+        while(start>0&&lines[start-1].trim()&&!rule.test(lines[start-1])&&cursor-start<15)start--;
+      }else if(cursor>=0&&option.test(lines[cursor])){
+        let i=cursor;
+        while(i&&option.test(lines[i-1]))i--;
+        const choices=choicesAt(lines,i,lines.length);
+        const setup=/choose|select|trust|theme|login|sign in|log in|选择|信任|登录|主题/i.test(lines.slice(Math.max(i-6,0),i).join(' '));
+        if(choices&&lines.slice(choices.next).every(l=>!l.trim()||rule.test(l.trim()))||
+          setup&&lines.slice(i).every(l=>!l.trim()||option.test(l)))start=i;
+      }
+    }
+    if(start<0)return null;
+    const rows=lines.slice(start);
+    let selected=rows.findIndex(l=>marker.test(l)&&!(slash&&/^\s*[›❯»>]\s*\/[\w.:-]*\s*$/.test(l)));
+    if(selected<0)selected=raw.slice(from+start).findIndex(l=>/\x1b\[[\d;]*\b7m/.test(l));
+    return {rows,selected,body:raw.slice(0,from+start).join('\n')};
+  }
+  return {draw,messages,renderMarkdown,interaction,commandLine,inlineMath};
 })();

@@ -8,6 +8,28 @@ const { test } = require('node:test');
 const { runInNewContext } = require('node:vm');
 
 const source = readFileSync(join(__dirname, '..', 'src', 'ui', 'reading.js'), 'utf8');
+test('inline comparisons and short indices in prose leave names and paths alone', () => {
+  const {inlineMath}=runInNewContext(source+'\nReader');
+  const matches=inlineMath('两层 q_φ ≈ P ≈ Q，时间 m_t、矩阵 B_ij 和 x_{12}。');
+  assert.deepEqual(Array.from(matches,e=>e.original),['q_φ ≈ P ≈ Q','m_t','B_ij','x_{12}']);
+  assert.equal(matches[0].value.trim(),'q_\\varphi  \\approx  P \\approx  Q');
+  assert.equal(matches[2].value,'B_{ij}');
+  assert.equal(inlineMath('model_v2 train_loss B_ij.csv /tmp/m_t my_path P_32_test').length,0);
+});
+test('the active onboarding menu and slash results are separated from older replies', () => {
+  const {interaction,commandLine}=runInNewContext(source+'\nReader');
+  const trust=interaction('Trust this folder?\n❯ 1. Yes, I trust this folder\n  2. No\n\nEnter to confirm · Esc to cancel');
+  assert.equal(trust.rows[trust.selected],'❯ 1. Yes, I trust this folder');
+  const theme=interaction('Choose a theme\n  1. Dark\n❯ 2. Light');
+  assert.equal(theme.selected,1);
+  assert.equal(interaction('› 1. Update docs\n  2. Run tests\n\n• Done'),null);
+  assert.equal(interaction('› 1. Yes\n  2. No\nEnter to confirm\n\n• Finished.\n› Ask Codex to do anything\n? for shortcuts'),null);
+  const screen='• Hello\n› /mo\n❯ /model   Choose a model\n  /more   Extra';
+  const commands=interaction(screen,true);
+  assert.equal(commands.body,'• Hello');
+  assert.match(commands.rows[commands.selected],/model/);
+  assert.equal(commandLine('• Hello\n› /model\n? for shortcuts'),'/model');
+});
 function loadReader(en) {
   const { messages } = runInNewContext(source + '\nReader', {
     I18n: { en }, tr: (zh, english) => en ? english : zh

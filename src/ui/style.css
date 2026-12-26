@@ -117,6 +117,7 @@ header>button,#modes{align-self:center}
 #transcript{position:relative;flex:1;-webkit-user-select:text;user-select:text;overflow-anchor:none}
 #paper{max-width:960px;margin:0 auto;padding:22px clamp(20px,4vw,66px) 25px}
 #earlier{display:flex;margin:0 auto 16px;color:var(--muted);font-size:12px;border:1px solid var(--edge);-webkit-user-select:none;user-select:none}
+#earlier:disabled{opacity:1;border-color:transparent;color:#73817b;background:none;cursor:default}
 #output{font-size:15px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;cursor:text}
 #output .message{width:fit-content;max-width:90%;margin:20px 0 20px auto;border-radius:14px 14px 3px 14px;padding:10px 16px;background:#e9f4ef;color:#1c463b}
 #output .response{margin:18px 0 7px;border-top:1px solid #ecf0ef;padding:17px 0 0}

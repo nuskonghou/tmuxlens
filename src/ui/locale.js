@@ -65,6 +65,8 @@ const I18n=(()=>{
     "仅粘贴": "Paste only",
     "发送": "Send",
     "远程文件": "Remote files",
+    "新建文件": "New file",
+    "新建文件夹": "New folder",
     "刷新文件列表": "Refresh files",
     "关闭文件列表": "Close files",
     "上级目录": "Parent directory",

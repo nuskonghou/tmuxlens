@@ -34,6 +34,74 @@ class CompatTests(unittest.TestCase):
     def test_tmux_is_always_asked_for_utf8(self):
         self.assertEqual(b.TMUX[1:], ['-u', '-L', 'default'])
 
+    def test_remote_file_changes_and_stale_deletion(self):
+        def change(name, action, **kwargs):
+            return b.rpc(dict(op='file-change',path=self.dir,name=name,action=action,**kwargs))
+        def token(name):
+            return next(row[3] for row in b.listing({'path':self.dir})['items'] if row[0]==name)
+        for name in ('','..','.','../x','/tmp/example','a/b','a\n'):
+            with self.assertRaises(ValueError): change(name,'file')
+        name='草稿 1.md'
+        change(name,'file')
+        first=token(name)
+        with self.assertRaises(ValueError): change(name,'file')
+        with self.assertRaises(ValueError): change(name,'delete',entry=first)
+        with self.assertRaises(ValueError): change(name,'delete',entry='stale',confirm=name)
+        self.assertTrue(Path(self.dir,name).is_file())
+        self.assertTrue(change(name,'delete',entry=first,confirm=name))
+        change('data','folder')
+        self.assertTrue(change('data','delete',entry=token('data'),confirm='data'))
+
+    @unittest.skipUnless(os.name=='posix','Linux remote filesystem')
+    def test_nonempty_delete_requires_confirmation_and_never_follows_links(self):
+        root=Path(self.dir)
+        keep=root/'keep'
+        keep.mkdir()
+        (keep/'sample').write_text('ok')
+        for path in [root/'link',root/'nested']:
+            if path.name=='link': path.symlink_to(keep)
+            else:
+                path.mkdir()
+                (path/'inner').symlink_to(keep)
+            query=dict(path=self.dir,name=path.name,action='delete',confirm=path.name,entry=b.entry_id(path.lstat()))
+            if path.name=='nested':
+                self.assertEqual(b.change_file(query),{'notEmpty':True})
+                query['recursive']=True
+            self.assertTrue(b.change_file(query))
+            self.assertFalse(path.exists())
+            self.assertEqual((keep/'sample').read_text(),'ok')
+
+    def test_new_window_program_is_whitelisted(self):
+        self.patch(b.shutil,'which',side_effect=lambda name,**kw:'/home/a b/'+name)
+        self.assertEqual(b.launch_command('bash'),b.SHELL)
+        for app in ('claude','codex'):
+            self.assertEqual(b.launch_command(app),"exec '/home/a b/"+app+"'")
+        with self.assertRaises(ValueError): b.launch_command('codex; other')
+
+    def test_slash_input_is_literal_and_never_sent_to_a_shell(self):
+        pane={'cmd':'codex','tty':'','id':'%4'}
+        self.patch(b,'check',return_value=pane)
+        send=self.patch(b,'send_bytes')
+        b.edit_command({'before':'/mode','after':'/model'})
+        send.assert_called_once_with('%4',b'l')
+        b.edit_command({'before':'/model','after':'/mo'})
+        self.assertEqual(send.call_args.args[1],b'\x7f'*3)
+        for after in ('/exit\n','/run hello','other'):
+            with self.assertRaises(ValueError): b.edit_command({'before':'','after':after})
+        pane['cmd']='bash'
+        with self.assertRaises(ValueError): b.edit_command({'before':'','after':'/'})
+        self.assertEqual(send.call_count,2)
+
+    def test_history_availability_survives_an_unchanged_snapshot(self):
+        self.patch(b,'check',return_value=dict(id='%0',path='/',cmd='codex',mode=False,history=510))
+        run=self.patch(b,'run',return_value='last response')
+        result=b.snapshot(dict(lines=320))
+        self.assertIn('-320',run.call_args.args)
+        second=b.snapshot(dict(lines=820,tag=result['tag']))
+        self.assertIn('-820',run.call_args.args)
+        self.assertEqual(second['history'],510)
+        self.assertNotIn('text',second)
+
     def test_keys_fall_back_once_for_tmux_without_hex_support(self):
         self.patch(b, 'HEX_KEYS', True)
         calls = []

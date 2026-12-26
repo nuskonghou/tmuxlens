@@ -2,6 +2,9 @@
 'use strict';
 const $=id=>document.getElementById(id);
 const icons={
+  filePlus:'M4 3h10l5 5v3M14 3v6h5M4 3v18h8M18 14v8m-4-4h8',
+  folderPlus:'M3 6V5h6l2 2h10v5M3 6v13h8M17 13v8m-4-4h8',
+  trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   chart:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
   more:'M5 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M12 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M19 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2',
   star:'M12 2l3 6.5 7 1-5.2 5 .9 7-5.7-3.4-6 3.4 1-7-5-5 7-1z',
@@ -95,7 +98,10 @@ function invalidate(s){
     clearTimeout(item.timer);pending.delete(id);item.reject(Error(s.name+tr(' 连接已断开。',' disconnected.')));
   }
   s.tracked='';
-  for(const t of tabs)if(t.server===s){Tasks.clear(t);t.verified='';t.loading=false;t.rev++}
+  for(const t of tabs)if(t.server===s){
+    Tasks.clear(t);t.verified='';t.loading=t.fetchingHistory=t.wantHistory=false;
+    t.menu=t.commandEdit=t.completing=null;t.tag='';t.rev++;
+  }
   Tasks.paint();
 }
 function connect(s,auto=false){
@@ -507,7 +513,7 @@ function saveTab(){
     active.content=document.createDocumentFragment();
     active.content.append(...Array.from($('output').childNodes));
   }
-  active.rev++;active.loading=false;
+  active.rev++;active.loading=active.fetchingHistory=false;
 }
 function activate(tab,server=tab?.server){
   if(current!==server||active!==tab)clearLinkNotice(current);
@@ -532,11 +538,12 @@ function activate(tab,server=tab?.server){
 }
 function drawView(){
   const t=active;if(!t||!t.server.online||t.missing)return;
+  paintMenu(t);
   $('modes').hidden=false;
   $('findToggle').hidden=t.raw;
   $('read').classList.toggle('on',!t.raw);$('raw').classList.toggle('on',t.raw);
   $('stage').hidden=t.raw;$('terminalPanel').hidden=!t.raw;
-  $('earlier').hidden=t.lines>=4000;
+  historyButton(t);
   $('insertFile').hidden=!t.uploaded.length;
   if(t.raw)ConsolePane.start(t);
   else{
@@ -563,7 +570,7 @@ function syncPanes(s,panes){
     const wasMissing=t.missing;
     t.missing=!p;
     if(!p){if(t===active)ConsolePane.stop();continue}
-    if(t.pane.cmd!==p.cmd)t.verified='';
+    if(t.pane.cmd!==p.cmd){t.verified='';t.menu=t.commandEdit=null;t.tag=''}
     const wasAgent=!!t.pane.agent;t.pane=p;
     if(!t.manual&&wasAgent!==!!p.agent){
       if(t===active)saveTab();
@@ -592,22 +599,22 @@ async function refresh(s,quiet=false){
   finally{if(epoch===s.epoch)s.refreshing=false}
 }
 $('refresh').onclick=()=>refresh(current);
-async function newShell(empty=false){
-  const s=current,t=empty?null:active;
+async function newShell(pane=active?.pane,launch='bash'){
+  const s=current,t=active;
   if(!s.online||s.adding||!s.tmux)return;
-  const args=t?{...identity(t.pane),sid:t.pane.sid,session:t.pane.session}:{};
+  const args=pane?{...identity(pane),sid:pane.sid,session:pane.session,launch}:{launch};
   s.adding=true;renderServer();
   try{
     const p=await rpc(s,'shell',args);
     if(!s.panes.some(v=>v.token===p.token))s.panes.push(p);
-    const switched=s!==current||(!empty&&active!==t);
+    const switched=s!==current||active!==t;
     openTab(s,p,switched);
     if(switched)notify(s.name+tr(' 的新终端已就绪。',' terminal is ready.'));
     setTimeout(()=>refresh(s,true),1250);
   }catch(e){notify(errorMessage(e),5000)}
   finally{s.adding=false;renderServer();revealTab()}
 }
-$('make').onclick=()=>current.online?newShell(true):current.connecting?disconnect():connect(current);
+$('make').onclick=()=>current.online?newShell(null):current.connecting?disconnect():connect(current);
 $('keysHelp').onclick=()=>$('shortcuts').showModal();
 $('closeKeys').onclick=()=>$('shortcuts').close();
 $('shortcuts').onclose=()=>{if(active?.raw)ConsolePane.focus()};
@@ -649,13 +656,14 @@ function updateTitle(){
   $('kind').textContent=p?program(p):'';
   const dest=targetDir();
   $('destination').textContent=dest?tr('上传到 ','Upload to ')+short(dest):tr('请选择有效的上传目录','Choose an upload folder');$('destination').title=dest;
-  $('hint').textContent=p?.agent?tr('Enter 发送 · Shift + Enter 换行 · 可拖入文件或粘贴截图','Enter to send · Shift+Enter for a new line · Drop files or paste screenshots'):keyLabel(tr('Ctrl + Enter 发送 · Enter 换行 · 切换到终端可直接输入','Ctrl+Enter to send · Enter for a new line · Use Terminal for direct input'));
+  $('hint').textContent=p?.agent?(active.menu||active.commandEdit?tr('↑ ↓ 选择 · Enter 确认 · Tab 补全 · Esc 取消','↑ ↓ Navigate · Enter to confirm · Tab to complete · Esc to cancel'):tr('/ 查看命令 · Enter 发送 · Shift + Enter 换行 · 拖入文件或粘贴截图','/ Commands · Enter to send · Shift+Enter for a new line · Drop files or paste screenshots')):keyLabel(tr('Ctrl + Enter 发送 · Enter 换行 · 切换到终端可直接输入','Ctrl+Enter to send · Enter for a new line · Use Terminal for direct input'));
 }
 function inputState(){
   const t=active;if(!t)return;
   const ready=t.server.online&&!t.missing&&t.verified===t.pane.cmd&&!t.pane.mode;
   $('send').disabled=$('pasteOnly').disabled=!ready||t.writing||transfer?.tab===t;
   for(const key of document.querySelectorAll('[data-key]'))key.disabled=!ready||t.writing;
+  $('menuCancel').disabled=$('menuConfirm').disabled=!ready||t.writing;
   $('live').textContent=!t.server.online?tr('离线','Offline'):t.stalled?tr('同步失败','Sync failed'):t.pane.mode?tr('复制模式','Copy mode'):!ready?tr('同步中…','Syncing…'):t.writing?tr('正在发送…','Sending…'):tr('已同步','Synced');
 }
 function pinned(){
@@ -663,27 +671,58 @@ function pinned(){
 }
 $('transcript').onscroll=()=>$('latest').hidden=pinned();
 $('latest').onclick=()=>{$('transcript').scrollTop=$('transcript').scrollHeight};
+function historyButton(t){
+  const b=$('earlier');
+  const busy=t.wantHistory||t.fetchingHistory;
+  const capped=t.clipped||t.lines>=16000&&(t.available==null||t.available>t.lines);
+  const done=t.available!=null&&t.available<=t.lines;
+  b.hidden=t.available==null&&!t.tag&&!busy;
+  b.disabled=!!busy||capped||done;
+  b.textContent=busy?tr('加载中…','Loading…'):capped?tr('已达阅读视图上限','Reading limit reached'):
+    done?tr('已到 tmux 保留的最早记录','Start of tmux history'):tr('加载更多历史','Load earlier messages');
+}
 $('earlier').onclick=()=>{
-  const t=active;if(!t||t.loading)return;
-  t.lines=Math.min(t.lines+500,4000);$('earlier').hidden=t.lines>=4000;t.tag='';poll(t,true);
+  const t=active;if(!t||t.raw||t.wantHistory||t.fetchingHistory)return;
+  t.wantHistory=true;historyButton(t);poll(t);
 };
 function selectedOutput(){const sel=window.getSelection();return !sel.isCollapsed&&$('output').contains(sel.anchorNode)}
-async function poll(t,history=false){
-  if(!t||t!==active||t.missing||t.raw||!t.server.online||t.loading||t.writing||document.hidden||selectedOutput())return;
-  const rev=t.rev;t.loading=true;
+async function poll(t){
+  if(!t||t!==active||t.missing||t.raw||!t.server.online||t.loading||t.writing||document.hidden||(!t.wantHistory&&selectedOutput()))return;
+  const rev=t.rev,history=!!t.wantHistory;
+  t.wantHistory=false;t.fetchingHistory=history;t.loading=true;
+  const lines=history?Math.min(t.lines+500,16000):t.lines;
   try{
-    const snap=await rpc(t.server,'snapshot',{...identity(t.pane),raw:false,lines:t.lines,tag:t.tag});
+    const snap=await rpc(t.server,'snapshot',{...identity(t.pane),raw:false,lines,tag:t.tag});
     if(t!==active||rev!==t.rev)return;
     t.stalled=0;
+    t.available=snap.history;t.clipped=snap.clipped;
+    if(history){
+      const added=Math.max(0,Math.min(lines,snap.history??lines)-t.lines);
+      t.lines=lines;
+      if(!added||!('text' in snap)){
+        t.available=Math.min(t.available??lines,lines);
+        notify(tr('tmux 没有保留更早的内容。','No earlier content was retained by tmux.'));
+      }else notify(tr('历史已加载，向上滚动查看。','Earlier messages loaded. Scroll up to read them.'),1800);
+    }
     if(t.pane.cmd!==snap.command){
-      t.verified='';t.pane.cmd=snap.command;refresh(t.server,true);
+      t.verified='';t.pane.cmd=snap.command;t.menu=t.commandEdit=null;refresh(t.server,true);
     }else t.verified=snap.command;
     t.pane.path=snap.path;t.pane.mode=snap.mode;
     updateTitle();inputState();
-    if('text' in snap&&!selectedOutput()){
+    if('text' in snap&&(history||!selectedOutput())){
       const area=$('transcript'),stick=!t.tag||pinned(),offset=area.scrollHeight-area.scrollTop;
       const was=area.scrollTop;
-      Reader.draw(snap.text,t.pane);t.tag=snap.tag;
+      if(t.completing){
+        const completed=Reader.commandLine(snap.text);
+        if(completed&&t.commandEdit&&t.draft===t.completing){
+          t.commandEdit.sent=t.commandEdit.next=completed.trimEnd();
+          $('draft').value=t.draft=completed;grow();
+        }
+        t.completing=null;
+      }
+      t.menu=t.pane.agent?Reader.interaction(snap.text,!!t.commandEdit):null;
+      paintMenu(t);
+      Reader.draw(t.menu?.body??snap.text,t.pane);t.tag=snap.tag;
       ChatFind.refresh();
       area.scrollTop=history?Math.max(0,area.scrollHeight-offset):stick&&$('findBar').hidden?area.scrollHeight:was;
       $('latest').hidden=pinned();
@@ -691,10 +730,15 @@ async function poll(t,history=false){
   }catch(e){
     if(t===active&&t.rev===rev&&t.server.online){
       t.verified='';$('live').title=errorMessage(e);
-      if(!t.stalled++)notify(errorMessage(e),5000);
+      if(!t.stalled++||history)notify(errorMessage(e),5000);
       inputState();if(t.stalled===2)refresh(t.server,true);
     }
-  }finally{if(t.rev===rev)t.loading=false}
+  }finally{
+    if(t.rev===rev){
+      t.loading=t.fetchingHistory=false;
+      if(t===active){historyButton(t);if(t.wantHistory)poll(t)}
+    }
+  }
 }
 setInterval(()=>poll(active),1000);
 setInterval(()=>{if(!document.hidden)for(const s of Object.values(servers))refresh(s,true)},30000);
@@ -702,25 +746,98 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll(activ
 function grow(){
   const draft=$('draft');draft.style.height='auto';draft.style.height=(draft.scrollHeight+2)+'px';
 }
-$('draft').oninput=()=>{grow();if(active)active.draft=$('draft').value};
+function paintMenu(t){
+  const menu=t.menu;
+  $('agentMenu').hidden=!menu;
+  if(!menu)return;
+  $('menuLabel').textContent=program(t.pane)+(t.commandEdit?tr(' · 命令',' · Commands'):tr(' · 请选择',' · Choose an option'));
+  $('menuConfirm').textContent=tr('确认 ↵','Confirm ↵');
+  const rows=$('menuRows');
+  rows.replaceChildren(...menu.rows.map((line,i)=>el('div',i===menu.selected?'selected':'',line)));
+  const selected=rows.children[menu.selected];
+  rows.scrollTop=selected?selected.offsetTop-(rows.clientHeight-selected.offsetHeight)/2:0;
+}
+// Only a typed leading slash opens the live picker. The agent supplies its own
+// commands, including plugins. Pasted paths and message arguments stay local.
+function mirrorCommand(t,prefix){
+  const edit=t.commandEdit;
+  if(edit.next===prefix)return edit.pending;
+  edit.next=prefix;
+  edit.pending=edit.pending.then(async()=>{
+    if(edit!==t.commandEdit||edit.epoch!==t.server.epoch||edit.cmd!==t.pane.cmd)return;
+    if(edit.sent!==edit.next){
+      const after=edit.next;
+      await rpc(t.server,'command',{...identity(t.pane),before:edit.sent,after});
+      edit.sent=after;
+    }
+    if(!edit.next&&!edit.sent&&edit===t.commandEdit){t.commandEdit=t.menu=null;t.tag=''}
+    if(t===active&&!t.raw){paintMenu(t);updateTitle();setTimeout(()=>poll(t),55)}
+  }).catch(error=>{
+    edit.failed=true;
+    if(t.commandEdit!==edit)return;
+    t.commandEdit=t.menu=null;t.tag='';t.verified='';
+    if(t===active){paintMenu(t);inputState()}
+    notify(errorMessage(error),5000);
+  });
+  return edit.pending;
+}
+$('draft').oninput=e=>{
+  grow();
+  const t=active;if(!t)return;
+  const value=t.draft=$('draft').value;
+  if(!t.pane.agent||t.writing||t.raw||t.missing||!t.server.online||t.pane.mode||t.verified!==t.pane.cmd)return;
+  if(!t.commandEdit&&!t.menu&&value==='/'&&e.inputType==='insertText'){
+    t.commandEdit={next:'',sent:'',cmd:t.pane.cmd,epoch:t.server.epoch,pending:Promise.resolve()};
+    updateTitle();
+  }
+  if(t.commandEdit)mirrorCommand(t,value.match(/^\/[\w.:-]{0,100}/)?.[0]||'');
+};
+$('menuCancel').onclick=()=>dispatch('Escape');
+$('menuConfirm').onclick=()=>active?.commandEdit?dispatch(null,true):dispatch('Enter');
 async function dispatch(key=null,submit=false){
   const t=active;
-  if(!t||t.writing||t.raw||!t.server.online)return;
+  if(!t||t.raw||t.missing||!t.server.online)return;
+  if(t.writing){
+    if(t.navigating&&t.nextKeys.length<12)t.nextKeys.push({key,submit});
+    return;
+  }
   if(t.verified!==t.pane.cmd||t.pane.mode){
     notify(t.pane.mode?tr('请先在原终端退出 tmux 复制模式。','Exit tmux copy mode in the original terminal first.'):tr('正在确认窗格状态，草稿已保留。','Checking the pane. Your draft is safe.'));
     poll(t);return;
   }
   if(transfer?.tab===t&&!key){notify(tr('文件传输中，请等路径插入后再发送。','Wait for the upload to finish and the path to appear before sending.'));return}
   const text=$('draft').value;
-  if(!key&&!text.trim())return;
+  if(!key&&!text.trim()){
+    if(!submit||!t.menu)return;
+    key='Enter';
+  }
   if(key==='C-c'&&!confirm(tr('向 ','Send Ctrl+C to ')+t.pane.session+tr(' 发送 Ctrl+C？这可能中断正在运行的程序。','? This may interrupt a running program.')))return;
   if(!key&&!t.pane.agent&&text.includes('\n')&&!confirm(tr('即将向 ','Paste multiple lines into ')+t.pane.cmd+tr(' 粘贴多行文本，部分终端会立即执行其中的命令。继续吗？','? The terminal may execute commands immediately.')))return;
+  const edit=t.commandEdit;
+  t.navigating=!!(t.menu||edit)&&['Up','Down','Left','Right'].includes(key);
+  t.nextKeys??=[];
   t.writing=true;inputState();
   try{
-    if(key)await rpc(t.server,'key',{...identity(t.pane),key});
-    else await rpc(t.server,'send',{...identity(t.pane),text,submit});
+    if(edit){
+      if(key==='Escape'){
+        await mirrorCommand(t,'');
+        if(!edit.failed&&t.draft===text){
+          t.draft='';
+          if(t===active){$('draft').value='';grow();$('draft').focus()}
+        }
+        return;
+      }
+      await edit.pending;
+      if(t.commandEdit!==edit||edit.cmd!==t.pane.cmd)return;
+    }
+    const remaining=edit&&text.startsWith(edit.sent)?text.slice(edit.sent.length):text;
+    if(key||(!remaining&&submit))await rpc(t.server,'key',{...identity(t.pane),key:key||'Enter'});
+    else if(remaining)await rpc(t.server,'send',{...identity(t.pane),text:remaining,submit});
     Recent.touch(t.server,t.pane);
-    if(!key&&t.draft===text){
+    if(edit&&key==='Tab'){t.completing=text;t.tag=''}
+    const done=!key||['Enter','Escape','C-c'].includes(key);
+    if(done){t.menu=t.commandEdit=null;t.tag=''}
+    if((!key||edit&&done)&&t.draft===text){
       t.draft='';
       if(t===active){$('draft').value='';grow()}
       else drawTabs();
@@ -728,13 +845,25 @@ async function dispatch(key=null,submit=false){
     if(t===active&&!t.raw){$('draft').focus();$('latest').click();setTimeout(()=>poll(t),100)}
   }catch(e){
     t.verified='';notify(t.server.name+' · '+errorMessage(e)+tr(' 请核对远端内容后再重试。',' Check the remote pane before retrying.'),6200);
-  }finally{t.writing=false;inputState()}
+  }finally{
+    t.writing=false;
+    if(t===active){paintMenu(t);updateTitle();inputState()}
+    if(!t.navigating||t!==active||!t.verified||t.raw)t.nextKeys.length=0;
+    const next=t.nextKeys.shift();
+    if(next)dispatch(next.key,next.submit);
+  }
 }
 let composing=false;
 $('draft').oncompositionstart=()=>composing=true;
 $('draft').oncompositionend=()=>composing=false;
 $('draft').onkeydown=e=>{
   if(composing||e.isComposing||e.keyCode===229)return;
+  if(active?.pane.agent&&(active.commandEdit||active.menu)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+    const key={ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',Tab:'Tab',ArrowLeft:'Left',ArrowRight:'Right'}[e.key];
+    if(key&&(!$('draft').value||active.commandEdit&&!['Left','Right'].includes(key))){
+      e.preventDefault();dispatch(key);return;
+    }
+  }
   if(e.key==='Enter'&&!e.shiftKey&&(active?.pane.agent||e.ctrlKey||e.metaKey)){
     e.preventDefault();if(!e.repeat)dispatch(null,true);
   }
@@ -802,6 +931,9 @@ $('termPaste').onclick=async()=>{
   try{const text=await local('pasteText');if(t===active&&t.raw)ConsolePane.paste(text)}
   catch(e){notify(errorMessage(e))}
 };
+function fileAccess(enabled){
+  $('newFile').disabled=$('newFolder').disabled=$('upload').disabled=!enabled;
+}
 async function listDir(path,follow=false){
   const s=current,t=active;
   if(!s.online||!path)return;
@@ -811,7 +943,7 @@ async function listDir(path,follow=false){
   $('directory').value=short(path);$('directory').title=path;
   $('parent').disabled=true;
   $('entries').replaceChildren(el('div','placeholder',tr('正在读取…','Loading…')));
-  $('upload').disabled=true;
+  fileAccess(false);
   updateTitle();
   try{
     const data=await rpc(s,'files',{path,hidden:s.showHidden});
@@ -819,11 +951,11 @@ async function listDir(path,follow=false){
     s.folder=data.path;s.parent=data.parent;
     if(t){t.follow=follow||s.folder===t.pane.path;t.dir=t.follow?t.pane.path:s.folder}
     $('parent').disabled=s.parent===s.folder;
-    $('upload').disabled=false;
+    fileAccess(true);
     $('directory').value=short(s.folder);$('directory').title=s.folder;
     $('directory').scrollLeft=$('directory').scrollWidth;
     const frag=document.createDocumentFragment();
-    for(const [name,isdir,bytes] of data.items){
+    for(const [name,isdir,bytes,entryId,link] of data.items){
       const actual=data.path.replace(/\/$/,'')+'/'+name;
       const entry=el('div','entry'),main=el('button',isdir?'folder':'');
       const viewable=!isdir&&FilePreview.supports(name);
@@ -837,6 +969,9 @@ async function listDir(path,follow=false){
       if(!isdir)entry.append(el('span','size',human(bytes)));
       entry.append(action('copy',tr('复制远端路径','Copy remote path'),async()=>{try{await local('copy',{text:actual});notify(tr('已复制远端路径','Remote path copied'))}catch(e){notify(errorMessage(e))}}));
       if(!isdir)entry.append(action('download',tr('下载文件','Download file'),()=>download(name,actual)));
+      const remove=action('trash',tr('删除 ','Delete ')+name,()=>fileDialog('delete',{name,isdir,entryId,link,path:data.path,server:s}));
+      remove.classList.add('removeFile');remove.setAttribute('aria-label',remove.title);
+      entry.append(remove);
       frag.append(entry);
     }
     if(!data.items.length)frag.append(el('div','placeholder',tr('此目录下没有可见文件','No visible files here')));
@@ -861,7 +996,7 @@ $('closeFiles').onclick=()=>filePanel(false);
 $('directory').onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing)listDir(e.target.value)};
 $('directory').oninput=()=>{
   ++listingRevision;
-  $('upload').disabled=$('directory').value!==short(current.folder)||!current.folder;
+  fileAccess($('directory').value===short(current.folder)&&!!current.folder);
   updateTitle();
 };
 $('parent').onclick=()=>listDir(current.parent||current.home);
