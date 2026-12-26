@@ -57,7 +57,10 @@ final class Robot: Desk {
         Watchdog.enter(nil)
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
         window.problems = [];
-        addEventListener('error', e => problems.push('error: ' + (e.message || e.target?.src || e.target?.href)), true);
+        addEventListener('error', e => {
+            // A notice, not a fault: the terminal resized while drawing and finishes in the next frame.
+            if (!/^ResizeObserver loop/.test(e.message)) problems.push('error: ' + (e.message || e.target?.src || e.target?.href));
+        }, true);
         addEventListener('unhandledrejection', e => problems.push('rejected: ' + e.reason));
         addEventListener('securitypolicyviolation', e => problems.push('csp: ' + e.violatedDirective + ' ' + e.blockedURI));
         """, injectionTime: .atDocumentStart, forMainFrameOnly: true))
