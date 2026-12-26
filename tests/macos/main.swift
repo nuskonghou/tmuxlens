@@ -132,6 +132,12 @@ final class Robot: Desk {
     }
     func type(_ text: String) async throws { for character in text { try await press(character) } }
 
+    func command(_ line: String) -> String {
+        Watchdog.enter("command: \(line)")
+        defer { Watchdog.enter(nil) }
+        return shell(line)
+    }
+
     let terminal = "document.querySelector('.xterm-rows').innerText.replace(/\\u00a0/g,' ')"
 
     func connect(_ command: String) async throws {
@@ -275,14 +281,15 @@ final class Robot: Desk {
         await picture("reading")
 
         // A question from the page becomes a sheet.
-        try await js("setTimeout(() => { window.agreed = confirm('Continue?') })")
+        // The script cannot report back while the question is open, so do not wait for it.
+        web.evaluateJavaScript("setTimeout(() => { window.agreed = confirm('Continue?') }, 50); 0", completionHandler: nil)
         for _ in 0..<50 where window.attachedSheet == nil { try await Task.sleep(nanoseconds: 100_000_000) }
-        _ = shell("screencapture -x '\(settings["TEST_SHOTS"]!)/window-sheet.png'")
+        _ = command("screencapture -x '\(settings["TEST_SHOTS"]!)/window-sheet.png'")
         window.attachedSheet?.defaultButtonCell?.performClick(nil)
         try await until("the sheet answers the page", "window.agreed === true")
 
         // A dropped connection comes back without asking.
-        _ = shell("sudo pkill -KILL -u \(user) -f sshd")
+        _ = command("sudo pkill -KILL -u \(user) -f sshd")
         try await until("notices the drop", "!current.online", 15)
         try await until("reconnects by itself", "current.online", 40)
         try check("without a dialog", await holds("!$('login').open && !$('failure').open"))
@@ -297,12 +304,12 @@ final class Robot: Desk {
         // Aliases from ssh config: a ProxyCommand, and a connection that Terminal already shares.
         try await connect("proxied")
         try await until("a ProxyCommand alias connects", "current.online && current.command === 'proxied'", 60)
-        try check("the proxy is running", !shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
+        try check("the proxy is running", !command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
         try await js("disconnect()")
-        for _ in 0..<40 where !shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
-        try check("disconnecting stops ssh and its proxy", shell("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
+        for _ in 0..<40 where !command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
+        try check("disconnecting stops ssh and its proxy", command("pgrep -f 'nc 127.0.0.1 2222'").isEmpty)
         // Stands in for a Terminal window that is already signed in.
-        _ = shell("ssh -fN -o ControlMaster=yes -o PreferredAuthentications=publickey -i '\(work)/plain' shared >/dev/null 2>&1")
+        _ = command("ssh -fN -o ControlMaster=yes -o PreferredAuthentications=publickey -i '\(work)/plain' shared >/dev/null 2>&1")
         try await connect("shared")
         try await until("an existing shared connection needs no password", "current.online && current.command === 'shared'", 60)
 
