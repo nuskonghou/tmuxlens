@@ -1,3 +1,3 @@
 import Darwin
 
-exit(App.run())
+exit(MainActor.assumeIsolated { App.run() })

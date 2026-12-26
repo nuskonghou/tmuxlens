@@ -195,6 +195,18 @@ final class Robot: Desk {
         try await until("Command+W closes the tab", "tabs.length === 1 && active === tabs[0] && ConsolePane.isReady()")
         try check("the window stays open", window.isVisible)
 
+        // The whole window grows and shrinks.
+        let width = try await js("return innerWidth") as? Double ?? 0
+        try await press("=", .command)
+        try await press("=", .command)
+        try await until("Command and + enlarge the page", "Math.abs(innerWidth * 1.25 - \(width)) < 3 && localStorage.getItem('panedesk.zoom') === '1.25'")
+        try await until("the terminal follows", "ConsolePane.isReady() && $('terminalScroll').clientWidth < innerWidth")
+        await picture("zoomed")
+        for _ in 0..<3 { try await press("-", .command) }
+        try await until("Command and - shrink it", "Math.abs(innerWidth * 0.9 - \(width)) < 3")
+        try await press("0", .command)
+        try await until("Command+0 resets it", "Math.abs(innerWidth - \(width)) < 2")
+
         // Files in both directions, a pasted picture.
         var bytes = [UInt8](repeating: 0, count: 700_001)
         arc4random_buf(&bytes, bytes.count)
@@ -276,5 +288,7 @@ final class Robot: Desk {
     }
 }
 
-if ProcessInfo.processInfo.environment[Connection.variable] != nil { exit(App.run()) }
-App.start(Robot())
+MainActor.assumeIsolated {
+    if ProcessInfo.processInfo.environment[Connection.variable] != nil { exit(App.run()) }
+    App.start(Robot())
+}

@@ -40,9 +40,11 @@ enum App {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
+        self.desk = desk
         app.delegate = desk
-        withExtendedLifetime(desk) { app.run() }
+        app.run()
     }
+    @MainActor private static var desk: Desk?  // The application holds its delegate only weakly.
 }
 
 struct Profile: Codable {
@@ -323,6 +325,10 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
                 App.english = string("lang") == "en"
                 buildMenu()
                 return
+            case "zoom":
+                guard let factor = packet["factor"] as? Double, (0.5...2).contains(factor) else { return }
+                web.pageZoom = factor
+                post(json(["zoom": factor]))
             case "badge":
                 let total = packet["count"] as? Int ?? 0
                 window.title = total > 0 ? "\(App.name) · \(total)" + App.tr(" 项已报告完成", total == 1 ? " task reported complete" : " tasks reported complete") : App.name

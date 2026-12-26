@@ -90,6 +90,7 @@ const I18n=(()=>{
     "查找对话、作业或节点": "Find messages, jobs or nodes",
     "复制选中文字 / 粘贴": "Copy selection or paste",
     "无选区时中断当前命令": "Interrupt command without a selection",
+    "放大 / 缩小 / 恢复界面大小": "Zoom in, zoom out or reset",
     "显示快捷键": "Show shortcuts",
     "查找标签、服务器或目录": "Find a tab, server or directory",
     "查找已打开的标签": "Find open tabs",

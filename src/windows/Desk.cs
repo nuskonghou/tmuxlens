@@ -467,6 +467,7 @@ sealed class Desk : Form {
             web.NavigationStarting+=delegate(object s,CoreWebView2NavigationStartingEventArgs a){if(a.Uri!=Page)a.Cancel=true;};
             web.PermissionRequested+=delegate(object s,CoreWebView2PermissionRequestedEventArgs a){a.State=CoreWebView2PermissionState.Deny;};
             web.WebMessageReceived+=Receive;
+            browser.ZoomFactorChanged+=delegate{Post(new {zoom=browser.ZoomFactor});};
             byte[] pageBytes=App.Bytes("index.html");
             var assets=new Dictionary<string, string>();
             foreach (var name in Assembly.GetExecutingAssembly().GetManifestResourceNames()) {
@@ -636,6 +637,11 @@ sealed class Desk : Form {
                     App.English=msg.ContainsKey("lang") && (msg["lang"] as string)=="en";
                     if(id==0)return;
                     break;
+                case "zoom":
+                    double factor=Convert.ToDouble(msg["factor"]);
+                    if(factor>=.5&&factor<=2)browser.ZoomFactor=factor;
+                    Post(new {zoom=browser.ZoomFactor});
+                    return;
                 case "badge":
                     int total=Convert.ToInt32(msg["count"]);
                     Text=total>0?App.ProductName+" · "+total+App.Tr(" 项已报告完成",total==1?" task reported complete":" tasks reported complete"):App.ProductName;

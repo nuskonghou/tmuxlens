@@ -137,3 +137,28 @@ const ChatFind=(()=>{
     if(!e.shiftKey&&e.code==='KeyF'&&!$('stage').hidden){e.preventDefault();e.stopPropagation();ChatFind.open()}
   },true);
 })();
+
+// Enlarge or shrink the whole window. The desktop client applies the size and reports
+// every change, including Ctrl+wheel on Windows.
+(()=>{
+  const store='panedesk.zoom',levels=[.5,.67,.75,.8,.9,1,1.1,1.25,1.5,1.75,2];
+  let zoom=1;
+  const apply=factor=>web.postMessage({type:'zoom',factor});
+  web.addEventListener('message',({data})=>{
+    if(!data.zoom||Math.abs(data.zoom-zoom)<.005)return;
+    zoom=data.zoom;
+    try{localStorage.setItem(store,zoom)}catch{}
+    notify(Math.round(zoom*100)+'%',1000);
+  });
+  document.addEventListener('keydown',e=>{
+    // Ctrl+Shift+- stays with the terminal, where it means undo.
+    if(!mod(e)||e.altKey||e.isComposing||!['+','=','-','0'].includes(e.key))return;
+    e.preventDefault();e.stopPropagation();
+    const next=e.key==='0'?1:e.key==='-'?levels.findLast(n=>n<zoom-.01):levels.find(n=>n>zoom+.01);
+    if(next)apply(next);
+  },true);
+  try{
+    const saved=Number(localStorage.getItem(store));
+    if(saved>=.5&&saved<=2&&saved!==1){zoom=saved;apply(saved)}
+  }catch{}
+})();
