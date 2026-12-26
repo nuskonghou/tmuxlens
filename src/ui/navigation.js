@@ -132,7 +132,7 @@ const ChatFind=(()=>{
     }else if(e.key==='Enter'){e.preventDefault();choose(choices[index])}
   };
   document.addEventListener('keydown',e=>{
-    if(!e.ctrlKey||e.altKey||e.isComposing||modalOpen()||$('shell').hidden)return;
+    if(!mod(e)||e.altKey||e.isComposing||modalOpen()||$('shell').hidden)return;
     if(e.shiftKey&&e.code==='KeyP'&&tabs.length){e.preventDefault();e.stopPropagation();open()}
     if(!e.shiftKey&&e.code==='KeyF'&&!$('stage').hidden){e.preventDefault();e.stopPropagation();ChatFind.open()}
   },true);

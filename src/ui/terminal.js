@@ -7,7 +7,7 @@ const ConsolePane=(()=>{
   function init(){
     if(term)return;
     term=new Terminal({allowProposedApi:true,cols:100,rows:28,scrollback:0,cursorBlink:true,
-      cursorStyle:'block',fontFamily:'"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace',
+      cursorStyle:'block',fontFamily:'"Cascadia Mono",Consolas,Menlo,"Microsoft YaHei UI","PingFang SC",monospace',
       fontSize:15,lineHeight:1.23,letterSpacing:0,convertEol:false,allowTransparency:false,
       theme:{background:'#131d23',foreground:'#e1e8ed',cursor:'#80dcbf',cursorAccent:'#0c2422',
         black:'#303c46',blue:'#78affd',green:'#75dbaf',red:'#ff8883',yellow:'#efcb80',
@@ -26,11 +26,11 @@ const ConsolePane=(()=>{
     term.attachCustomKeyEventHandler(e=>{
       if(e.type!=='keydown')return true;
       const key=e.key.toLowerCase();
-      if(e.ctrlKey&&key==='c'&&(e.shiftKey||term.hasSelection())){
+      if(mod(e)&&key==='c'&&(mac||e.shiftKey||term.hasSelection())){
         e.preventDefault();copy();return false;
       }
-      if(e.ctrlKey&&key==='v')return false;
-      if(e.ctrlKey&&!e.altKey&&['tab','t','d','w'].includes(key))return false;
+      if(mod(e)&&key==='v')return false;
+      if(!e.altKey&&(e.ctrlKey&&key==='tab'||mod(e)&&['t','d','w'].includes(key)))return false;
       return true;
     });
     area.addEventListener('scroll',()=>{if(!painting&&ready)autoscroll=area.scrollTop+area.clientHeight>=area.scrollHeight-35});

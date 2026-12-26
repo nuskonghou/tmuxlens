@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleName</key><string>TmuxLens</string>
+	<key>CFBundleExecutable</key><string>TmuxLens</string>
+	<key>CFBundleIdentifier</key><string>io.github.nuskonghou.tmuxlens</string>
+	<key>CFBundlePackageType</key><string>APPL</string>
+	<key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+	<key>CFBundleDevelopmentRegion</key><string>en</string>
+	<key>CFBundleIconFile</key><string>TmuxLens</string>
+	<key>CFBundleShortVersionString</key><string>0</string>
+	<key>CFBundleVersion</key><string>0</string>
+	<!-- The reading view needs the WebKit that came with macOS 13.3. -->
+	<key>LSMinimumSystemVersion</key><string>13.3</string>
+	<key>LSApplicationCategoryType</key><string>public.app-category.developer-tools</string>
+	<key>NSHighResolutionCapable</key><true/>
+	<key>NSPrincipalClass</key><string>NSApplication</string>
+	<key>NSHumanReadableCopyright</key><string>MIT License</string>
+	<!-- macOS 15 and later ask before ssh may reach a server on the local network. -->
+	<key>NSLocalNetworkUsageDescription</key><string>TmuxLens connects to the SSH servers you choose, including those on your local network.</string>
+</dict>
+</plist>

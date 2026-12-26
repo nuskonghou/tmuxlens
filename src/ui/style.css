@@ -1,13 +1,13 @@
 *{box-sizing:border-box}
-:root{--ink:#182825;--muted:#6b7876;--green:#106651;--pale:#e0f1ea;--hover:#e7efeb;--edge:#e0e6e3;--side:#f4f7f6;--mono:"Cascadia Mono",Consolas,"Microsoft YaHei UI",monospace;--sans:"Segoe UI Variable Text","Segoe UI","Microsoft YaHei UI",sans-serif}
+:root{--ink:#182825;--muted:#6b7876;--green:#106651;--pale:#e0f1ea;--hover:#e7efeb;--edge:#e0e6e3;--side:#f4f7f6;--mono:"Cascadia Mono",Consolas,Menlo,"Microsoft YaHei UI","PingFang SC",monospace;--sans:"Segoe UI Variable Text","Segoe UI",-apple-system,"Microsoft YaHei UI","PingFang SC",sans-serif}
 [hidden]{display:none!important}
-body{margin:0;background:#fff;color:var(--ink);font:14px var(--sans);user-select:none;overflow:hidden}
+body{margin:0;background:#fff;color:var(--ink);font:14px var(--sans);-webkit-user-select:none;user-select:none;overflow:hidden}
 button,input,textarea,select{font:inherit;color:inherit;outline:none;border:none;background:none}
 button{display:inline-flex;align-items:center;justify-content:center;gap:6px;padding:6px 10px;border-radius:7px;cursor:pointer;white-space:nowrap;transition:background .13s}
 button:hover{background:var(--hover)}
 button:disabled{opacity:.45;pointer-events:none}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid #60a692;outline-offset:-2px}
-input,textarea{min-width:0;user-select:text}
+input,textarea{min-width:0;-webkit-user-select:text;user-select:text}
 h1,h2,p{margin:0}
 p{color:var(--muted);line-height:1.65}
 :where(svg:not(.katex svg)){width:17px;height:17px;display:block;flex-shrink:0}
@@ -106,7 +106,7 @@ main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
 header{height:69px;gap:13px;flex:none;display:flex;padding:0 23px 0 16px;border-bottom:1px solid var(--edge)}
 #head{display:flex;min-width:0;flex:1;flex-direction:column;align-self:center;gap:4px}
 #head b{font-size:16px;font-weight:600}
-#path{font:12px var(--mono);color:var(--muted);user-select:text}
+#path{font:12px var(--mono);color:var(--muted);-webkit-user-select:text;user-select:text}
 #path:empty{display:none}
 header>button,#modes{align-self:center}
 #modes{background:var(--side)}
@@ -114,10 +114,10 @@ header>button,#modes{align-self:center}
 #showFiles{color:#445952;border:1px solid var(--edge);padding:7px 11px}
 #showFiles.on{background:var(--pale);color:var(--green)}
 #stage{flex:1;min-height:0;display:flex;flex-direction:column}
-#transcript{position:relative;flex:1;user-select:text;overflow-anchor:none}
+#transcript{position:relative;flex:1;-webkit-user-select:text;user-select:text;overflow-anchor:none}
 #paper{max-width:960px;margin:0 auto;padding:22px clamp(20px,4vw,66px) 25px}
-#earlier{display:flex;margin:0 auto 16px;color:var(--muted);font-size:12px;border:1px solid var(--edge);user-select:none}
-#output{font-size:15px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;cursor:text}
+#earlier{display:flex;margin:0 auto 16px;color:var(--muted);font-size:12px;border:1px solid var(--edge);-webkit-user-select:none;user-select:none}
+#output{font-size:15px;line-height:1.8;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;cursor:text}
 #output .message{width:fit-content;max-width:90%;margin:20px 0 20px auto;border-radius:14px 14px 3px 14px;padding:10px 16px;background:#e9f4ef;color:#1c463b}
 #output .response{margin:18px 0 7px;border-top:1px solid #ecf0ef;padding:17px 0 0}
 #output .who{display:flex;gap:8px;align-items:center;font-size:13px;font-weight:600;color:#69756f;line-height:23px;margin:0 0 8px}
@@ -159,7 +159,7 @@ header>button,#modes{align-self:center}
 #transfer>div{display:flex;align-items:center}
 #transfer progress{display:block;width:100%;height:6px;accent-color:var(--green);margin:6px 0 8px}
 #sizeLabel{font-size:12px;color:var(--muted)}
-#toast{left:50%;transform:translateX(-50%);top:20px;background:#1c3731;color:white;padding:11px 18px;max-width:min(650px,86%);overflow-wrap:anywhere;user-select:text;white-space:pre-wrap}
+#toast{left:50%;transform:translateX(-50%);top:20px;background:#1c3731;color:white;padding:11px 18px;max-width:min(650px,86%);overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;white-space:pre-wrap}
 #drop{background:#e8f7f1ed;inset:10px;position:fixed;z-index:7;pointer-events:none;text-align:center;display:grid;place-items:center;border:2px dashed #44856f;border-radius:15px}
 #drop svg{height:42px;width:42px;color:var(--green)}
 #drop h2{margin:10px 0}
@@ -252,7 +252,7 @@ header{height:61px;padding-left:22px}
 .markdown .literalMath{font-family:var(--mono);white-space:pre-wrap}
 #output code{font: .92em/1.55 var(--mono);background:#edf1ef;color:#254e40;border-radius:5px;padding:2px 5px}
 .codeBlock{margin:14px 0;border-radius:11px;overflow:hidden;background:#172127}
-.codeHeader{height:36px;display:flex;align-items:center;justify-content:space-between;padding:2px 12px 2px 16px;background:#232f35;color:#ccd9dd;font:12px var(--mono);user-select:none}
+.codeHeader{height:36px;display:flex;align-items:center;justify-content:space-between;padding:2px 12px 2px 16px;background:#232f35;color:#ccd9dd;font:12px var(--mono);-webkit-user-select:none;user-select:none}
 .codeHeader .icon{color:#c4d3d9}
 .codeHeader .icon:hover{background:#38484f}
 #output pre{margin:0;line-height:1.65;white-space:pre;overflow:auto;overflow-wrap:normal;padding:15px 17px;border-radius:0;background:#162126;scrollbar-width:thin}
@@ -271,7 +271,7 @@ header{height:61px;padding-left:22px}
 #bottom{background:#fff;max-width:960px;padding-top:1px}
 #draft{outline:none;line-height:1.6}
 #terminalPanel{display:flex;flex:1;min-width:0;min-height:0;flex-direction:column;background:#131d23}
-#terminalScroll{flex:1;overflow:auto;min-height:0;padding:13px 13px 12px;scrollbar-width:thin;scrollbar-color:#475b62 #131d23;user-select:text;overflow-anchor:none;cursor:text}
+#terminalScroll{flex:1;overflow:auto;min-height:0;padding:13px 13px 12px;scrollbar-width:thin;scrollbar-color:#475b62 #131d23;-webkit-user-select:text;user-select:text;overflow-anchor:none;cursor:text}
 #terminalHost{width:max-content;min-height:100%}
 #terminalHost.syncing{opacity:.66}
 #terminalHost .xterm{height:auto;outline:none}

@@ -201,7 +201,7 @@ function renderServer(){
   $('new').disabled=$('showFiles').disabled=$('refresh').disabled=!s.online;
   $('addTab').disabled=$('new').disabled=!s.online||s.adding||!s.tmux;
   $('manageSessions').disabled=!s.online||!s.tmux;
-  $('addTab').title=$('new').title=tr('在 ','New tmux session on ')+s.name+tr(' 新建 tmux 会话 · Ctrl+T',' · Ctrl+T');
+  $('addTab').title=$('new').title=tr('在 ','New tmux session on ')+s.name+keyLabel(tr(' 新建 tmux 会话 · Ctrl+T',' · Ctrl+T'));
   $('filter').value=s.search;
   for(const b of document.querySelectorAll('[data-filter]'))b.classList.toggle('on',b.dataset.filter===s.filter);
   $('blank').hidden=!!active&&s.online&&!active.missing;
@@ -267,7 +267,7 @@ async function checkSetup(s,install){
     if(install&&state.offer.download){
       try{msg.data=await request({type:'fetchTmux',file:state.offer.download},null,180000)}
       catch(e){
-        if(epoch===s.epoch)state.message=tr('这台电脑没能从 GitHub 下载 tmux，请检查网络后重试：','This PC could not download tmux from GitHub. Check the network and try again: ')+errorMessage(e);
+        if(epoch===s.epoch)state.message=tr('这台电脑没能从 GitHub 下载 tmux，请检查网络后重试：','This computer could not download tmux from GitHub. Check the network and try again: ')+errorMessage(e);
         return;
       }
       if(epoch!==s.epoch)return;
@@ -612,23 +612,23 @@ $('keysHelp').onclick=()=>$('shortcuts').showModal();
 $('closeKeys').onclick=()=>$('shortcuts').close();
 $('shortcuts').onclose=()=>{if(active?.raw)ConsolePane.focus()};
 document.addEventListener('keydown',e=>{
-  if(modalOpen()||$('shell').hidden||!e.ctrlKey||e.isComposing||e.metaKey||e.getModifierState('AltGraph'))return;
-  let fn=null,cycle=false;
-  if(e.altKey){
-    if(!e.shiftKey&&/^Digit[1-9]$/.test(e.code)){
-      const target=tabs[Number(e.code.slice(-1))-1];
-      fn=()=>{if(target)selectTab(target)};
-    }
-  }else if(e.key==='Tab'||(!e.shiftKey&&['PageUp','PageDown'].includes(e.code))){
+  // Ctrl+Tab and Ctrl+PgUp/PgDn switch tabs on both systems.
+  const cycle=e.ctrlKey&&!e.altKey&&!e.metaKey&&(e.key==='Tab'||(!e.shiftKey&&['PageUp','PageDown'].includes(e.code)));
+  if(modalOpen()||$('shell').hidden||!(cycle||mod(e))||e.isComposing||e.getModifierState('AltGraph'))return;
+  let fn=null;
+  if(cycle){
     const prev=e.shiftKey||e.code==='PageUp';
-    cycle=true;
     fn=()=>{
       if(!tabs.length)return;
       if(!active&&!prev&&Cluster.resume())return;
       const i=active?tabs.indexOf(active):(prev?0:-1);
       selectTab(tabs[(i+(prev?-1:1)+tabs.length)%tabs.length]);
     };
-  }else{
+  }else if(!e.shiftKey&&e.altKey!==mac&&/^Digit[1-9]$/.test(e.code)){
+    // Ctrl+Alt+1 on Windows, Command+1 on a Mac.
+    const target=tabs[Number(e.code.slice(-1))-1];
+    fn=()=>{if(target)selectTab(target)};
+  }else if(!e.altKey){
     if(e.code==='KeyT')fn=createModal;
     if(e.code==='KeyD')fn=()=>{
       if(active&&!active.missing&&current.online)newShell();
@@ -649,7 +649,7 @@ function updateTitle(){
   $('kind').textContent=p?program(p):'';
   const dest=targetDir();
   $('destination').textContent=dest?tr('上传到 ','Upload to ')+short(dest):tr('请选择有效的上传目录','Choose an upload folder');$('destination').title=dest;
-  $('hint').textContent=p?.agent?tr('Enter 发送 · Shift + Enter 换行 · 可拖入文件或粘贴截图','Enter to send · Shift+Enter for a new line · Drop files or paste screenshots'):tr('Ctrl + Enter 发送 · Enter 换行 · 切换到终端可直接输入','Ctrl+Enter to send · Enter for a new line · Use Terminal for direct input');
+  $('hint').textContent=p?.agent?tr('Enter 发送 · Shift + Enter 换行 · 可拖入文件或粘贴截图','Enter to send · Shift+Enter for a new line · Drop files or paste screenshots'):keyLabel(tr('Ctrl + Enter 发送 · Enter 换行 · 切换到终端可直接输入','Ctrl+Enter to send · Enter for a new line · Use Terminal for direct input'));
 }
 function inputState(){
   const t=active;if(!t)return;
@@ -984,16 +984,18 @@ document.addEventListener('paste',e=>{
   }
 },true);
 $('termAttach').onclick=()=>pick(true);
+let dropTimer;
 window.ondragover=e=>{
-  e.preventDefault();
+  e.preventDefault();clearTimeout(dropTimer);
   if(!current.online||!e.dataTransfer.types.includes('Files')||modalOpen())return;
   const dir=targetDir();
   $('dropPath').textContent=dir?current.name+' · '+dir:tr('请先打开有效的上传目录','Open a valid upload folder first');$('drop').hidden=false;
   e.dataTransfer.dropEffect=dir?'copy':'none';
 };
-window.ondragleave=e=>{if(!e.relatedTarget)$('drop').hidden=true};
+// WebKit omits relatedTarget between elements too. A drag still over the window reports again at once.
+window.ondragleave=e=>{if(!e.relatedTarget){clearTimeout(dropTimer);dropTimer=setTimeout(()=>$('drop').hidden=true,150)}};
 window.ondrop=e=>{
-  e.preventDefault();$('drop').hidden=true;
+  e.preventDefault();clearTimeout(dropTimer);$('drop').hidden=true;
   if(!current.online||modalOpen()||!e.dataTransfer.types.includes('Files'))return;
   if([...e.dataTransfer.items].some(i=>i.webkitGetAsEntry?.()?.isDirectory)){notify(tr('请选择文件，文件夹可以压缩后上传。','Select files or zip folders before uploading.'));return}
   upload([...e.dataTransfer.files],true);

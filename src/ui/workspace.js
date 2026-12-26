@@ -57,7 +57,7 @@ const Hosts=(()=>{
         row.append(el('small','positive',s.online?tr('已连接','Connected'):tr('连接中','Connecting')));
       }else{
         const change=textButton(tr('编辑','Edit'),()=>edit(s)),remove=textButton(tr('移除','Remove'),async()=>{
-          if(!confirm(tr('从本机移除 ','Remove ')+s.name+tr(' 的连接记录？SSH 配置和远程会话会保留。',' from this PC? Your SSH config and remote sessions will be kept.')))return;
+          if(!confirm(tr('从本机移除 ','Remove ')+s.name+tr(' 的连接记录？SSH 配置和远程会话会保留。',' from this computer? Your SSH config and remote sessions will be kept.')))return;
           try{
             await local('removeProfile',{cluster:s.name});delete servers[s.name];
             if(current===s)current=list()[0]||newServer('','');

@@ -1,6 +1,10 @@
 'use strict';
 // Bind only the initial application shell, before any server data is rendered.
 // Commands, transcripts, job names and paths never enter this lookup.
+const mac=/^Mac/.test(navigator.platform);
+// On a Mac, Command replaces Ctrl, so Ctrl+C, Ctrl+D and the like always reach the terminal.
+const mod=e=>mac?e.metaKey&&!e.ctrlKey:e.ctrlKey&&!e.metaKey;
+function keyLabel(text){return mac?text.replace(/Ctrl ?\+ ?Shift ?\+ ?/,'⇧⌘').replace(/Ctrl ?\+ ?/,'⌘'):text}
 const I18n=(()=>{
   const english={
     "连接远程服务器": "Connect to a server",
@@ -102,7 +106,7 @@ const I18n=(()=>{
     "服务器连接": "Server connections",
     "显示名称": "Display name",
     "留空时使用主机名": "Leave blank to use the host name",
-    "填写你平时登录用的 SSH 命令，也支持本机 SSH config 里的别名和 -p、-l、-J、-i。需要密码或验证码时会弹窗询问。只在本机保存名称和命令。": "Enter the SSH command you normally sign in with, or an alias from your SSH config with -p, -l, -J and -i. You are asked for a password or code when needed. Only names and commands are saved on this PC.",
+    "填写你平时登录用的 SSH 命令，也支持本机 SSH config 里的别名和 -p、-l、-J、-i。需要密码或验证码时会弹窗询问。只在本机保存名称和命令。": "Enter the SSH command you normally sign in with, or an alias from your SSH config with -p, -l, -J and -i. You are asked for a password or code when needed. Only names and commands are saved on this computer.",
     "清空": "Clear",
     "保存并连接": "Save and connect"
   };
@@ -115,7 +119,11 @@ const I18n=(()=>{
   }catch{}
   function bind(source,write){
     const label=source.trim();
-    if(Object.hasOwn(english,label))bindings.push(()=>write(lang==='en'?source.replace(label,english[label]):source));
+    if(!Object.hasOwn(english,label))return;
+    bindings.push(()=>{
+      const text=lang==='en'?source.replace(label,english[label]):source;
+      write(text.includes(' · Ctrl+')?keyLabel(text):text);
+    });
   }
   for(const element of document.body.querySelectorAll('*')){
     for(const attr of ['title','placeholder','aria-label']){
@@ -125,6 +133,7 @@ const I18n=(()=>{
       if(text.nodeType===Node.TEXT_NODE)bind(text.data,v=>{text.data=v});
     }
   }
+  if(mac)for(const key of document.querySelectorAll('[data-mac]'))key.textContent=key.dataset.mac;
   const buttons=document.querySelectorAll('#language button');
   function apply(){
     document.documentElement.lang=lang==='en'?'en':'zh-CN';

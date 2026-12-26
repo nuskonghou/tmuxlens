@@ -57,7 +57,7 @@ body:has(:is(#login,#failure)[open]) #blank{visibility:hidden}
   padding:11px 14px;margin:0 0 16px;
   max-height:min(210px,30vh);overflow:auto;background:#f3f7f5;
   border-left:3px solid var(--edgeTone,#b9dac9);color:#243e37;
-  font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;user-select:text;scrollbar-width:thin
+  font:13px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;scrollbar-width:thin
 }
 #loginField{overflow-wrap:anywhere;color:#294e42;font-weight:600}
 #loginInput{font-size:15px;font-weight:400}

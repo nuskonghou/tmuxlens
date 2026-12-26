@@ -768,7 +768,7 @@ const Cluster=(()=>{
   }
   $('overview').onclick=show;
   document.addEventListener('keydown',e=>{
-    if(e.ctrlKey&&!e.shiftKey&&!e.altKey&&e.code==='KeyF'&&!area.hidden&&$('files').hidden&&!modalOpen()){
+    if(mod(e)&&!e.shiftKey&&!e.altKey&&e.code==='KeyF'&&!area.hidden&&$('files').hidden&&!modalOpen()){
       const input=area.querySelector('.resourceFilter input,.gpuSearch');
       if(input){e.preventDefault();input.focus();input.select()}
     }
