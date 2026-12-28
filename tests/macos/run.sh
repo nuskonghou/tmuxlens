@@ -31,6 +31,30 @@ EOF
 sudo mkdir -p /usr/local/bin
 sudo tar -xzf "$work/$build" -C /usr/local/bin tmux
 
+# Stands in for an agent, so the conversation view, the model panel and a command menu can be tried.
+xcrun clang -x c -o "$work/claude" - <<'EOF'
+#include <stdio.h>
+#include <string.h>
+int main(void) {
+  char line[80];
+  printf("❯ 你好\n● 质能关系是 $E=mc^2$。\n");
+  for (;;) {
+    printf("\n────────────────\n❯ \n────────────────\n  ? for shortcuts\033[2A\r\033[2C");
+    fflush(stdout);
+    if (!fgets(line, sizeof line, stdin)) return 0;
+    printf("\033[J");
+    int model = !strcmp(line, "/model\n");
+    if (!model && strcmp(line, "/permissions\n")) continue;
+    printf(model ? "\nSelect model\n\n❯ 1. Default ✔   Balanced\n  2. Other    Longer context\n\nEnter to confirm · Esc to exit\n"
+                 : "\n▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔\n  Permissions   Allow   Ask\n\n  ❯ 1. Add a new rule…\n    2. Bash(ls:*)\n\n  Enter to select · Esc to close\n");
+    fflush(stdout);
+    if (!fgets(line, sizeof line, stdin)) return 0;
+    printf("\033[H\033[2J● %s\n", model ? "已选择 Default" : "已添加规则");
+  }
+}
+EOF
+sudo cp "$work/claude" /usr/local/bin/claude
+
 sudo sysadminctl -addUser "$user" -password "$password" -home "/Users/$user" -shell /bin/zsh 2>/dev/null
 sudo createhomedir -c -u "$user" >/dev/null 2>&1 || true
 sudo dseditgroup -o edit -a "$user" -t user com.apple.access_ssh 2>/dev/null || true
@@ -42,6 +66,8 @@ cat "$work/plain.pub" "$work/my key.pub" | sudo tee "/Users/$user/.ssh/authorize
 sudo touch "/Users/$user/.zshrc"
 sudo chown -R "$user" "/Users/$user/.ssh" "/Users/$user/.zshrc"
 sudo chmod 700 "/Users/$user/.ssh"
+# Python starts slowly the first time a new account runs it. Get that over with while the test compiles.
+sudo -H -u "$user" python3 -c pass &
 
 cat > "$work/sshd_config" <<EOF
 Port 2222
@@ -72,7 +98,10 @@ chmod 600 ~/.ssh/config
 
 finish() {
   status=$?
-  if [ $status != 0 ]; then sudo tail -n 40 "$work/sshd.log" || true; fi
+  if [ $status != 0 ]; then
+    sudo tail -n 40 "$work/sshd.log" || true
+    ps -u "$user" -o pid,ppid,etime,command | cut -c 1-220 || true
+  fi
   ssh -O exit shared 2>/dev/null || true
   sudo kill "$(sudo cat "$work/sshd.pid")" 2>/dev/null || true
   exit $status

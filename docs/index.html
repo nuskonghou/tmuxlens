@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; base-uri 'none'; form-action 'none'">
 <title>TmuxLens · Remote coding agents and GPU jobs</title>
-<meta name="description" content="A lightweight workspace for Codex and Claude Code on remote servers. Track GPU allocations, follow experiments, and transfer files in one window.">
+<meta name="description" content="Manage several clusters in one window. Track Slurm jobs, work with Codex and Claude Code, and hand off tasks between clusters.">
 <link rel="icon" type="image/png" href="assets/tmuxlens.png">
 <link rel="stylesheet" href="site.css">
 </head>
 <body>
 <header>
 <div class="brand"><img width="44" height="44" alt="" src="assets/tmuxlens.png"><span class="wordmark">Tmux<span>Lens</span></span></div>
-<nav><button id="lang"></button><a class="cta" href="#get" id="jump"></a></nav>
+<nav><button id="lang"></button><a href="#example" id="toExample"></a><a class="cta" href="#get" id="jump"></a></nav>
 </header>
 <main>
 <section id="intro"><div class="featureIntro" id="productKind"></div><h1 id="hero"></h1><p id="lead"></p><svg id="skyline" aria-hidden="true" viewBox="0 0 112 36" shape-rendering="crispEdges">
@@ -41,9 +41,29 @@
 <section class="case"><div id="steps"></div>
 <figure><button id="zoom"><img id="screen" alt=""></button><figcaption><span id="caption" aria-live="polite"></span><button id="next"></button></figcaption></figure>
 </section>
-<section class="download" id="get"><p id="install"></p><div class="choices"><a class="cta" download href="https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-win-x64.zip" id="download"></a><a class="cta" download href="https://github.com/nuskonghou/tmuxlens/releases/download/v0.3.0/TmuxLens-v0.3.0-macos-universal.zip" id="downloadMac"></a></div></section>
-<details class="installDetails"><summary id="requirements"></summary><p id="needs"></p><p id="remote"></p><p id="zoomKeys"></p></details>
-<footer><span id="note"></span><span><span class="wordmark">Tmux<span>Lens</span></span> · <a href="https://github.com/nuskonghou/tmuxlens/releases/tag/v0.3.0">v0.3.0</a></span></footer>
+<section class="tale" id="example">
+<div class="featureIntro" id="taleKind"></div><h2 id="taleTitle"></h2><p id="taleLead"></p>
+<ol id="tale"></ol>
+</section>
+<details class="installDetails" open>
+  <summary id="requirements"></summary>
+  <dl>
+    <dt>Windows x64</dt><dd id="needs"></dd>
+    <dt>macOS</dt><dd id="macNeeds"></dd>
+    <dt id="serverLabel"></dt><dd id="server"></dd>
+    <dt>SSH</dt><dd id="ssh"></dd>
+    <dt>tmux</dt><dd id="remote"></dd>
+    <dt id="zoomLabel"></dt><dd id="zoomKeys"></dd>
+  </dl>
+</details>
+<section class="download" id="get"><p id="install"></p>
+  <div class="choices">
+    <a class="cta" download href="https://github.com/nuskonghou/tmuxlens/releases/download/v0.4.0/TmuxLens-v0.4.0-win-x64.zip" id="download"></a>
+    <a class="cta" download href="https://github.com/nuskonghou/tmuxlens/releases/download/v0.4.0/TmuxLens-v0.4.0-macos-universal.zip" id="downloadMac"></a>
+    <a class="release" href="https://github.com/nuskonghou/tmuxlens/releases/tag/v0.4.0"><span id="releaseLabel"></span> v0.4.0</a>
+  </div>
+</section>
+<footer><a href="https://github.com/nuskonghou">GitHub · @nuskonghou</a><span><span class="wordmark">Tmux<span>Lens</span></span> · <span id="version">v0.4.0</span></span></footer>
 </main>
 <dialog id="large"><img id="full" alt=""></dialog>
 <script src="site.js"></script>

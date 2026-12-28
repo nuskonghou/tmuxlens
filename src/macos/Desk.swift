@@ -1,4 +1,4 @@
-// The macOS window. src/ui and src/remote are shared with the Windows client in src/windows/Desk.cs.
+// The macOS windows. src/ui and src/remote are shared with the Windows client in src/windows/Desk.cs.
 import AppKit
 import WebKit
 
@@ -26,11 +26,11 @@ enum App {
         if let socket = ProcessInfo.processInfo.environment[Connection.variable], CommandLine.arguments.count > 1 {
             return LocalSocket.ask(socket, CommandLine.arguments.dropFirst().joined(separator: " "))
         }
-        start(Desk())
+        start(Workspace())
         return 0
     }
 
-    @MainActor static func start(_ desk: Desk) {
+    @MainActor static func start(_ workspace: Workspace) {
         // Commands must arrive as typed: no curly quotes, long dashes or accent menu on a held key.
         for key in ["WebAutomaticQuoteSubstitutionEnabled", "WebAutomaticDashSubstitutionEnabled", "WebAutomaticTextReplacementEnabled",
                     "WebAutomaticSpellingCorrectionEnabled", "NSAutomaticQuoteSubstitutionEnabled", "NSAutomaticDashSubstitutionEnabled",
@@ -40,11 +40,11 @@ enum App {
         }
         let app = NSApplication.shared
         app.setActivationPolicy(.regular)
-        self.desk = desk
-        app.delegate = desk
+        self.workspace = workspace
+        app.delegate = workspace
         app.run()
     }
-    @MainActor private static var desk: Desk?  // The application holds its delegate only weakly.
+    @MainActor private static var workspace: Workspace?  // The application holds its delegate only weakly.
 }
 
 struct Profile: Codable {
@@ -111,12 +111,13 @@ final class Download {
         output = try FileHandle(forWritingTo: partial)
     }
     func append(_ data: Data, at offset: Int) throws {
-        if offset != written || written + data.count > length { throw Failure("下载数据顺序异常。", "Download chunks arrived out of order.") }
+        if offset != written || length >= 0 && written + data.count > length { throw Failure("下载数据顺序异常。", "Download chunks arrived out of order.") }
         try output.write(contentsOf: data)
         written += data.count
     }
-    func commit() throws {
-        if written != length { throw Failure("下载不完整。", "The download is incomplete.") }
+    // The size of an archive is known only once it is complete.
+    func commit(_ total: Int) throws {
+        if written != (length < 0 ? total : length) { throw Failure("下载不完整。", "The download is incomplete.") }
         try output.close()
         if FileManager.default.fileExists(atPath: destination.path) {
             _ = try FileManager.default.replaceItemAt(destination, withItemAt: partial)
@@ -139,73 +140,235 @@ final class PageView: WKWebView {
     }
 }
 
-class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler, WKURLSchemeHandler {
-    static let page = URL(string: "tmuxlens://app/")!
-    // The page talks to WebView2 on Windows. Offer the same small interface here.
-    private static let adapter = """
-    (() => {
-      const listeners = [];
-      window.chrome = {webview: {
-        postMessage: data => webkit.messageHandlers.desk.postMessage(JSON.stringify(data)),
-        addEventListener: (type, listener) => listeners.push(listener)
-      }};
-      Object.defineProperty(window, 'deskMessage', {value: text => {
-        const data = JSON.parse(text);
-        for (const listener of listeners) listener({data});
-      }});
-      // WebKit reports the Return that ends Chinese or Japanese input after the input is over.
-      addEventListener('keydown', e => {
-        if (e.keyCode === 229 && !e.isComposing) Object.defineProperty(e, 'isComposing', {value: true});
-      }, true);
-    })();
-    """
-    private(set) var window: NSWindow!
-    private(set) var web: WKWebView!
-    private var licenses: NSWindow?
-    private var connections: [String: Connection] = [:]
-    private var remembered: [String: Answers] = [:]
-    private var download: Download?
-    private var choosing = false
+// One server in use. Every window that shows it shares the same SSH connection.
+final class Link {
+    let ssh = Connection()
+    var desks: [Desk] = []
+    var ready = false
+    var question: [String: Any]?
+}
 
-    // MARK: Window
+// Says where a tab will go while it is dragged outside its window.
+@MainActor final class DragNote {
+    private let text = NSTextField(labelWithString: "")
+    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
+
+    init() {
+        let box = NSView()
+        text.font = .systemFont(ofSize: 13, weight: .medium)
+        text.textColor = .white
+        box.wantsLayer = true
+        box.layer?.backgroundColor = NSColor(srgbRed: 16 / 255, green: 102 / 255, blue: 81 / 255, alpha: 1).cgColor
+        box.layer?.cornerRadius = 7
+        box.addSubview(text)
+        panel.contentView = box
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.level = .popUpMenu
+        panel.ignoresMouseEvents = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+    }
+    func follow(_ at: NSPoint, _ message: String) {
+        text.stringValue = message
+        text.sizeToFit()
+        text.setFrameOrigin(NSPoint(x: 11, y: 7))
+        let size = NSSize(width: text.frame.width + 22, height: text.frame.height + 14)
+        panel.setFrame(NSRect(origin: NSPoint(x: at.x + 14, y: at.y - 18 - size.height), size: size), display: true)
+        panel.orderFrontRegardless()
+    }
+    func hide() { panel.orderOut(nil) }
+}
+
+// Owns what the windows share: the connections, the menu, the Dock icon and the windows themselves.
+class Workspace: NSObject, NSApplicationDelegate, WKURLSchemeHandler {
+    // The window used last is at the end.
+    private(set) var desks: [Desk] = []
+    private var links: [String: Link] = [:]
+    private var remembered: [String: Answers] = [:]
+    private var licenses: NSWindow?
+    private var slot = 0
+    private lazy var note = DragNote()
+    // The windows share the language and other choices that the page stores.
+    let store: WKWebsiteDataStore = App.testData == nil ? .default() : .nonPersistent()
+    var pointer: NSPoint { NSEvent.mouseLocation }
+
+    // MARK: Windows
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let settings = WKWebViewConfiguration()
-        settings.setURLSchemeHandler(self, forURLScheme: Desk.page.scheme!)
-        settings.userContentController.add(self, name: "desk")
-        settings.userContentController.addUserScript(WKUserScript(source: Desk.adapter, injectionTime: .atDocumentStart, forMainFrameOnly: true))
-        if App.testData != nil { settings.websiteDataStore = .nonPersistent() }
-        web = PageView(frame: .zero, configuration: settings)
-        web.uiDelegate = self
-        web.navigationDelegate = self
-        web.underPageBackgroundColor = .white
-
-        let area = NSScreen.main?.visibleFrame.size ?? NSSize(width: 1440, height: 900)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: min(1360, area.width * 0.92), height: min(860, area.height * 0.91)),
-                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-        window.title = App.name
-        window.appearance = NSAppearance(named: .aqua)
-        window.contentMinSize = NSSize(width: 770, height: 480)
-        window.isReleasedWhenClosed = false
-        window.tabbingMode = .disallowed
-        window.contentView = web
-        window.center()
-        if App.testData == nil { window.setFrameAutosaveName("Desk") }
         buildMenu()
-        web.load(URLRequest(url: Desk.page))
-        window.makeKeyAndOrderFront(nil)
-        window.makeFirstResponder(web)
+        _ = try? open(from: nil, [String: Any](), at: nil)
         NSApp.activate(ignoringOtherApps: true)
     }
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+    // Closing the last window keeps the app in the Dock with its connections. A click there brings the window back.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        _ = showHidden()
+        return true
+    }
     func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
     func applicationWillTerminate(_ notification: Notification) {
-        for connection in connections.values { connection.stop(now: true) }
-        download?.cancel()
+        for link in links.values { link.ssh.stop(now: true) }
+        for desk in desks { desk.cancelDownload() }
+    }
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        let menu = NSMenu()
+        menu.addItem(withTitle: App.tr("新建窗口", "New Window"), action: #selector(newWindow), keyEquivalent: "").target = self
+        return menu
     }
 
+    private func showHidden() -> Bool {
+        let hidden = desks.filter { !$0.window.isVisible && !$0.window.isMiniaturized }
+        for desk in hidden { desk.window.makeKeyAndOrderFront(nil) }
+        return !hidden.isEmpty
+    }
+    @objc func newWindow() {
+        NSApp.activate(ignoringOtherApps: true)
+        if !showHidden() { desks.last?.post(["newWindow": true]) }
+    }
+    // A new window takes the size of the one it comes from. "open" says what to show in it.
+    func open(from: Desk?, _ open: Any, at: NSPoint?) throws -> Desk {
+        if desks.count >= Connection.maxWindows - 1 { throw Failure("打开的窗口太多了。", "Too many windows are open.") }
+        repeat { slot = slot % (Connection.maxWindows - 1) + 1 } while desks.contains(where: { $0.slot == slot })
+        let desk = Desk(self, slot, from: from, open, at: at)
+        desks.append(desk)
+        desk.window.makeKeyAndOrderFront(nil)
+        desk.window.makeFirstResponder(desk.web)
+        return desk
+    }
+    func used(_ desk: Desk) {
+        guard let index = desks.firstIndex(where: { $0 === desk }) else { return }
+        desks.append(desks.remove(at: index))
+    }
+    func closed(_ desk: Desk) {
+        desks.removeAll { $0 === desk }
+        leaveAll(desk)
+        note.hide()
+        updateBadge()
+    }
+    func updateBadge() {
+        let total = desks.reduce(0) { $0 + $1.badge }
+        NSApp.dockTile.badgeLabel = total > 0 ? String(total) : nil
+    }
+    func tell(except desk: Desk, _ message: [String: Any]) {
+        for other in desks where other !== desk { other.post(message) }
+    }
+    func choosePlace(for name: String, in window: NSWindow, _ done: @escaping (URL?) -> Void) {
+        let panel = NSSavePanel()
+        panel.message = App.tr("保存远端文件", "Save remote file")
+        panel.nameFieldStringValue = name
+        panel.beginSheetModal(for: window) { done($0 == .OK ? panel.url : nil) }
+    }
+
+    // MARK: Dragging a tab out of a window
+
+    private func desk(at point: NSPoint) -> Desk? {
+        let number = NSWindow.windowNumber(at: point, belowWindowWithWindowNumber: 0)
+        return desks.first { $0.window.windowNumber == number }
+    }
+    func drag(_ from: Desk, _ name: String, all: Bool) {
+        let target = desk(at: pointer)
+        let place = target != nil && target !== from ? App.tr("移到这个窗口", "Move to this window") : all ? "" : App.tr("移到新窗口", "Move to new window")
+        note.follow(pointer, place.isEmpty ? name : place + " · " + name)
+    }
+    func endDrag() { note.hide() }
+    // The only tab of a window has nothing to gain from a new one.
+    func drop(_ from: Desk, _ open: Any, all: Bool) throws -> Bool {
+        let point = pointer
+        if let target = desk(at: point), target !== from {
+            if !target.loaded { throw Failure("那个窗口还没准备好，请再试一次。", "That window is not ready yet. Try again.") }
+            target.post(["adopt": open])
+            target.window.makeKeyAndOrderFront(nil)
+            return true
+        }
+        if all { return false }
+        _ = try self.open(from: from, open, at: point)
+        return true
+    }
+
+    // MARK: Connections
+
+    func inUse(_ host: String) -> Bool { links[host] != nil }
+    func connect(_ desk: Desk, _ host: String, _ command: String, quiet: Bool) throws {
+        try Profiles.check(host)
+        let destination = try SshCommand.parse(command)
+        leave(desk, host)
+        if let link = links[host] {
+            link.desks.append(desk)
+            if !quiet { link.ssh.quiet = false }
+            if link.ready { desk.post(["source": host, "joined": true]) } else if link.question != nil { desk.post(["source": host, "waiting": true]) }
+            return
+        }
+        let answers = remembered[host] ?? Answers(), link = Link()
+        remembered[host] = answers
+        links[host] = link
+        link.desks.append(desk)
+        link.ssh.quiet = quiet
+        // Ignore anything a replaced connection still has to say.
+        let live = { [weak self, weak link] () -> Link? in
+            guard let self = self, let link = link, self.links[host] === link else { return nil }
+            return link
+        }
+        let source = Desk.json(host)
+        link.ssh.receive = { line, ready, slot in
+            guard let link = live() else { return }
+            // Only the first packet is for everyone. All others name a window.
+            let everyone = ready || !link.ready
+            if ready { link.ready = true }
+            let text = "{\"source\":\(source),\"response\":\(String(decoding: line, as: UTF8.self))}"
+            for desk in link.desks where everyone || desk.slot == slot { desk.post(text) }
+        }
+        link.ssh.ended = { [weak self] error in
+            if live() != nil { self?.lose(host, error) }
+        }
+        link.ssh.ask = { [weak self] id, prompt, again in
+            guard let link = live() else { return }
+            link.question = ["source": host, "ask": ["id": id, "prompt": prompt, "again": again] as [String: Any]]
+            self?.ask(host, link)
+        }
+        do { try link.ssh.start(destination, answers: answers) } catch { lose(host, error.localizedDescription) }
+    }
+    // One window asks. The others wait for its answer.
+    private func ask(_ host: String, _ link: Link) {
+        guard let question = link.question else { return }
+        for (index, desk) in link.desks.enumerated() { desk.post(index == 0 ? question : ["source": host, "waiting": true]) }
+    }
+    func answer(_ host: String, _ id: Int, _ text: String) {
+        guard let link = links[host] else { return }
+        link.question = nil
+        link.ssh.answer(id, text)
+        for desk in link.desks.dropFirst() { desk.post(["source": host, "waiting": false]) }
+    }
+    private func lose(_ host: String, _ error: String) {
+        guard let link = links.removeValue(forKey: host) else { return }
+        link.ssh.stop()
+        for desk in link.desks { desk.post(["source": host, "lost": error]) }
+    }
+    // The connection closes when no window uses it any more.
+    private func leave(_ desk: Desk, _ host: String) {
+        guard let link = links[host], let index = link.desks.firstIndex(where: { $0 === desk }) else { return }
+        link.desks.remove(at: index)
+        if link.desks.isEmpty {
+            links[host] = nil
+            link.ssh.stop()
+        } else if link.ready {
+            try? link.ssh.request(Data("{\"id\":\(desk.slot),\"op\":\"leave\"}".utf8))
+        } else if index == 0 { ask(host, link) }
+    }
+    func leaveAll(_ desk: Desk) { for host in Array(links.keys) { leave(desk, host) } }
+    func disconnect(_ desk: Desk, _ host: String) {
+        leave(desk, host)
+        if links[host] == nil { remembered[host] = nil }
+    }
+    func request(_ desk: Desk, _ host: String, _ line: Data) throws {
+        guard let link = links[host], link.desks.contains(where: { $0 === desk }) else { throw Failure("SSH 连接已断开。", "SSH is disconnected.") }
+        try link.ssh.request(line)
+    }
+
+    // MARK: Menu and page files
+
     // Command+C, Command+V and the like only work in a Mac app through its menu.
-    private func buildMenu() {
+    func buildMenu() {
         let bar = NSMenu()
         func menu(_ title: String, _ entries: [(String, Selector, String, NSEvent.ModifierFlags)?]) -> NSMenu {
             let menu = NSMenu(title: title), item = NSMenuItem()
@@ -232,13 +395,14 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
             (App.tr("粘贴", "Paste"), #selector(NSText.paste(_:)), "v", .command),
             (App.tr("全选", "Select All"), #selector(NSText.selectAll(_:)), "a", .command)])
         NSApp.windowsMenu = menu(App.tr("窗口", "Window"), [
+            (App.tr("新建窗口", "New Window"), #selector(newWindow), "n", .command), nil,
             (App.tr("最小化", "Minimize"), #selector(NSWindow.performMiniaturize(_:)), "m", .command),
             (App.tr("缩放", "Zoom"), #selector(NSWindow.performZoom(_:)), "", []),
             (App.tr("进入或退出全屏", "Toggle Full Screen"), #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control])])
         NSApp.mainMenu = bar
     }
 
-    @objc private func showLicenses() {
+    @objc func showLicenses() {
         let scroll = NSTextView.scrollableTextView()
         let text = scroll.documentView as! NSTextView
         text.isEditable = false
@@ -253,8 +417,6 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
         licenses!.makeKeyAndOrderFront(nil)
     }
 
-    // MARK: Page
-
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         let url = task.request.url!, name = url == Desk.page ? "index.html" : String(url.path.dropFirst())
         let types = ["html": "text/html; charset=utf-8", "js": "text/javascript; charset=utf-8", "css": "text/css; charset=utf-8", "png": "image/png", "woff2": "font/woff2"]
@@ -267,12 +429,120 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
         task.didFinish()
     }
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+}
+
+// One window with its page.
+final class Desk: NSObject, NSWindowDelegate, WKUIDelegate, WKNavigationDelegate, WKScriptMessageHandler {
+    static let page = URL(string: "tmuxlens://app/")!
+    // The page talks to WebView2 on Windows. Offer the same small interface here.
+    private static let adapter = """
+    (() => {
+      const listeners = [];
+      window.chrome = {webview: {
+        postMessage: data => webkit.messageHandlers.desk.postMessage(JSON.stringify(data)),
+        addEventListener: (type, listener) => listeners.push(listener)
+      }};
+      Object.defineProperty(window, 'deskMessage', {value: text => {
+        const data = JSON.parse(text);
+        for (const listener of listeners) listener({data});
+      }});
+      // WebKit reports the Return that ends Chinese or Japanese input after the input is over.
+      addEventListener('keydown', e => {
+        if (e.keyCode === 229 && !e.isComposing) Object.defineProperty(e, 'isComposing', {value: true});
+      }, true);
+    })();
+    """
+    let slot: Int, window: NSWindow, web: WKWebView
+    private unowned let app: Workspace
+    private(set) var badge = 0, loaded = false
+    private var asked = false, choosing = false
+    private var download: Download?
+
+    init(_ app: Workspace, _ slot: Int, from: Desk?, _ open: Any, at: NSPoint?) {
+        self.app = app
+        self.slot = slot
+        let settings = WKWebViewConfiguration()
+        settings.setURLSchemeHandler(app, forURLScheme: Desk.page.scheme!)
+        settings.websiteDataStore = app.store
+        // The page looks after the connections, so it must keep running while the window is closed.
+        if #available(macOS 14.0, *) { settings.preferences.inactiveSchedulingPolicy = .none }
+        web = PageView(frame: .zero, configuration: settings)
+
+        let screen = at.flatMap { point in NSScreen.screens.first { $0.frame.contains(point) } } ?? from?.window.screen ?? NSScreen.main
+        let area = screen?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
+        var size = NSSize(width: min(1360, area.width * 0.92), height: min(860, area.height * 0.91))
+        if let from = from, !from.window.styleMask.contains(.fullScreen) { size = from.web.frame.size }
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: size),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+        super.init()
+        web.underPageBackgroundColor = .white
+        web.uiDelegate = self
+        web.navigationDelegate = self
+        settings.userContentController.add(self, name: "desk")
+        prepare(open)
+        window.delegate = self
+        window.title = App.name
+        window.appearance = NSAppearance(named: .aqua)
+        window.contentMinSize = NSSize(width: 770, height: 480)
+        window.isReleasedWhenClosed = false
+        window.tabbingMode = .disallowed
+        window.contentView = web
+        if let from = from {
+            // A dropped tab lands under the pointer. Otherwise step aside from the first window.
+            var frame = window.frame
+            frame.size.width = min(frame.width, area.width)
+            frame.size.height = min(frame.height, area.height)
+            let corner = at.map { NSPoint(x: $0.x - 330, y: $0.y + 50) } ?? NSPoint(x: from.window.frame.minX + 28, y: from.window.frame.maxY - 28)
+            frame.origin.x = max(area.minX, min(corner.x, area.maxX - frame.width))
+            frame.origin.y = max(area.minY, min(corner.y, area.maxY) - frame.height)
+            window.setFrame(frame, display: false)
+        } else {
+            window.center()
+            if App.testData == nil { window.setFrameAutosaveName("Desk") }
+        }
+        web.load(URLRequest(url: Desk.page))
+    }
+    // What the page finds before its own scripts run.
+    private func prepare(_ open: Any) {
+        let scripts = web.configuration.userContentController
+        scripts.removeAllUserScripts()
+        for source in [Desk.adapter, "window.deskWindow = " + Desk.json(["slot": slot, "open": open] as [String: Any])] {
+            scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        }
+    }
+
+    func windowDidBecomeKey(_ notification: Notification) { app.used(self) }
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if app.desks.count == 1 || !loaded || asked { return true }
+        // The page knows about unsent drafts. A second click does not wait for it.
+        asked = true
+        post(["closing": true])
+        return false
+    }
+    func windowWillClose(_ notification: Notification) {
+        if app.desks.count == 1 { return }
+        app.closed(self)
+        cancelDownload()
+        web.configuration.userContentController.removeScriptMessageHandler(forName: "desk")
+        // AppKit still uses the window until this call returns.
+        DispatchQueue.main.async { withExtendedLifetime(self) {} }
+    }
+    func cancelDownload() {
+        download?.cancel()
+        download = nil
+    }
+
+    // MARK: Page
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor (WKNavigationActionPolicy) -> Void) {
         decisionHandler(action.request.url == Desk.page && action.navigationType == .other ? .allow : .cancel)
     }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        for host in Array(connections.keys) { disconnect(host) }
+        app.leaveAll(self)
+        app.endDrag()
+        asked = false
+        loaded = false
+        prepare([String: Any]())
         webView.load(URLRequest(url: Desk.page))
     }
 
@@ -295,23 +565,18 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
         panel.allowsMultipleSelection = parameters.allowsMultipleSelection
         panel.beginSheetModal(for: window) { completionHandler($0 == .OK ? panel.urls : nil) }
     }
-    func choosePlace(for name: String, _ done: @escaping (URL?) -> Void) {
-        let panel = NSSavePanel()
-        panel.message = App.tr("保存远端文件", "Save remote file")
-        panel.nameFieldStringValue = name
-        panel.beginSheetModal(for: window) { done($0 == .OK ? panel.url : nil) }
-    }
 
     // MARK: Messages
 
-    private func json(_ value: Any) -> String {
+    static func json(_ value: Any) -> String {
         String(decoding: (try? JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)) ?? Data("null".utf8), as: UTF8.self)
     }
-    private func post(_ text: String) {
+    func post(_ message: [String: Any]) { post(Desk.json(message)) }
+    func post(_ text: String) {
         web.callAsyncJavaScript("deskMessage(text)", arguments: ["text": text], in: nil, in: .page, completionHandler: nil)
     }
-    private func finish(_ id: Int, _ value: Any = true) { post(json(["id": id, "ok": true, "value": value])) }
-    private func fail(_ id: Int, _ error: Error) { post(json(["id": id, "ok": false, "error": error.localizedDescription])) }
+    private func finish(_ id: Int, _ value: Any = true) { post(["id": id, "ok": true, "value": value]) }
+    private func fail(_ id: Int, _ error: Error) { post(["id": id, "ok": false, "error": error.localizedDescription]) }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let text = message.body as? String,
@@ -323,34 +588,40 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
             switch type {
             case "language":
                 App.english = string("lang") == "en"
-                buildMenu()
+                app.buildMenu()
                 return
             case "zoom":
                 guard let factor = packet["factor"] as? Double, (0.5...2).contains(factor) else { return }
                 web.pageZoom = factor
-                post(json(["zoom": factor]))
+                post(["zoom": factor])
             case "badge":
-                let total = packet["count"] as? Int ?? 0
-                window.title = total > 0 ? "\(App.name) · \(total)" + App.tr(" 项已报告完成", total == 1 ? " task reported complete" : " tasks reported complete") : App.name
-                NSApp.dockTile.badgeLabel = total > 0 ? String(total) : nil
+                badge = packet["count"] as? Int ?? 0
+                window.title = badge > 0 ? "\(App.name) · \(badge)" + App.tr(" 项已报告完成", badge == 1 ? " task reported complete" : " tasks reported complete") : App.name
+                app.updateBadge()
                 finish(id)
-            case "profiles": finish(id, Profiles.load().map { ["Key": $0.name, "Value": $0.command] })
+            case "profiles":
+                loaded = true
+                finish(id, Profiles.load().map { ["Key": $0.name, "Value": $0.command] })
             case "saveProfile", "removeProfile":
-                if connections[host] != nil { throw Failure("请先断开此连接。", "Disconnect from this server first.") }
+                if app.inUse(host) { throw Failure("请先断开此连接。", "Disconnect from this server first.") }
                 try Profiles.save(host, type == "saveProfile" ? string("command") : nil, replace: packet["replace"] as? Bool ?? false)
+                app.tell(except: self, ["profilesChanged": true])
                 finish(id)
             case "connect":
-                do { try connect(host, string("command"), quiet: packet["quiet"] as? Bool ?? false) } catch {
-                    disconnect(host)
-                    post(json(["source": host, "lost": error.localizedDescription]))
+                do { try app.connect(self, host, string("command"), quiet: packet["quiet"] as? Bool ?? false) } catch {
+                    post(["source": host, "lost": error.localizedDescription])
                 }
-            case "disconnect":
-                disconnect(host)
-                remembered[host] = nil
-            case "answer": connections[host]?.answer(packet["ask"] as? Int ?? 0, string("text"))
-            case "call":
-                guard let connection = connections[host] else { throw Failure("SSH 连接已断开。", "SSH is disconnected.") }
-                try connection.request(Data(text.utf8))
+            case "disconnect": app.disconnect(self, host)
+            case "answer": app.answer(host, packet["ask"] as? Int ?? 0, string("text"))
+            case "call": try app.request(self, host, Data(text.utf8))
+            case "newWindow":
+                _ = try app.open(from: self, packet["open"] ?? [String: Any](), at: nil)
+                finish(id)
+            case "drag": app.drag(self, string("name"), all: packet["all"] as? Bool ?? false)
+            case "dragEnd": app.endDrag()
+            case "drop": finish(id, try app.drop(self, packet["open"] ?? [String: Any](), all: packet["all"] as? Bool ?? false))
+            case "closeWindow": if app.desks.count > 1 { window.close() }
+            case "keepWindow": asked = false
             case "fetchTmux": try fetchTmux(id, string("file"))
             case "copy":
                 NSPasteboard.general.clearContents()
@@ -364,7 +635,7 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
                 finish(id)
             case "commit":
                 guard let current = download, current.key == string("key") else { throw Failure("下载已停止。", "The download stopped.") }
-                try current.commit()
+                try current.commit(packet["length"] as? Int ?? -1)
                 download = nil
                 finish(id)
             case "abort":
@@ -373,41 +644,16 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
                     download = nil
                 }
                 finish(id)
+            case "author":
+                NSWorkspace.shared.open(URL(string: "https://github.com/nuskonghou")!)
+                finish(id)
             case "about":
-                showLicenses()
+                app.showLicenses()
                 finish(id)
             default: throw Failure("未知请求。", "Unknown request.")
             }
         } catch { fail(id, error) }
     }
-
-    private func connect(_ host: String, _ command: String, quiet: Bool) throws {
-        try Profiles.check(host)
-        let destination = try SshCommand.parse(command)
-        disconnect(host)
-        let answers = remembered[host] ?? Answers()
-        remembered[host] = answers
-        let connection = Connection()
-        connections[host] = connection
-        // Ignore anything a replaced connection still has to say.
-        let live = { [weak self, weak connection] () -> Desk? in
-            if let self = self, let connection = connection, self.connections[host] === connection { return self }
-            return nil
-        }
-        let source = json(host)
-        connection.receive = { line in live()?.post("{\"source\":\(source),\"response\":\(String(decoding: line, as: UTF8.self))}") }
-        connection.ended = { error in
-            guard let desk = live() else { return }
-            desk.disconnect(host)
-            desk.post(desk.json(["source": host, "lost": error]))
-        }
-        connection.ask = { id, prompt, again in
-            guard let desk = live() else { return }
-            desk.post(desk.json(["source": host, "ask": ["id": id, "prompt": prompt, "again": again] as [String: Any]]))
-        }
-        try connection.start(destination, quiet: quiet, answers: answers)
-    }
-    private func disconnect(_ host: String) { connections.removeValue(forKey: host)?.stop() }
 
     // Servers often have no internet access, so this Mac fetches the official tmux build for them.
     private func fetchTmux(_ id: Int, _ file: String) throws {
@@ -424,7 +670,7 @@ class Desk: NSObject, NSApplicationDelegate, WKUIDelegate, WKNavigationDelegate,
     private func choose(_ id: Int, _ name: String, _ key: String, _ length: Int) throws {
         if download != nil || choosing { throw Failure("已有下载任务。", "A download is already in progress.") }
         choosing = true
-        choosePlace(for: name.replacingOccurrences(of: "[/:\\x00-\\x1f]", with: "_", options: .regularExpression)) { place in
+        app.choosePlace(for: name.replacingOccurrences(of: "[/:\\x00-\\x1f]", with: "_", options: .regularExpression), in: window) { place in
             self.choosing = false
             guard let place = place else { return self.finish(id, false) }
             do {

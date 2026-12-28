@@ -4,8 +4,10 @@
 const ChatFind=(()=>{
   const field=$('findText'),bar=$('findBar'),pane=$('transcript');
   let matches=[],selected=0,more=false,timer=0;
+  // Safari 17.2 and later can color ranges. An older macOS still counts matches and jumps to them.
+  const colors=CSS.highlights;
   function clear(){
-    CSS.highlights.delete('hits');CSS.highlights.delete('chosen');
+    colors?.delete('hits');colors?.delete('chosen');
     matches=[];more=false;
   }
   function show(jump){
@@ -13,9 +15,15 @@ const ChatFind=(()=>{
     $('findCount').textContent=!field.value?'':matches.length?(selected+1)+' / '+matches.length+(more?'+':''):tr('无匹配','No matches');
     $('findUp').disabled=$('findDown').disabled=!matches.length;
     if(!range)return;
-    CSS.highlights.set('chosen',new Highlight(range));
+    if(colors)colors.set('chosen',new Highlight(range));
     if(!jump)return;
     const node=range.startContainer.parentElement;
+    // Reveal just the selected match. Earlier hits can stay folded.
+    const prompt=node.closest('.messageText');
+    if(prompt&&range.getBoundingClientRect().bottom>prompt.getBoundingClientRect().bottom+1){
+      const button=prompt.nextElementSibling;
+      if(!button.hidden&&button.getAttribute('aria-expanded')==='false')button.click();
+    }
     const details=node.closest('details');
     if(details)details.open=true;
     const scroller=node.closest('pre,.tableWrap,.tableText,.toolBody,.choiceList');
@@ -45,7 +53,7 @@ const ChatFind=(()=>{
       }
     }
     selected=Math.max(0,Math.min(selected,matches.length-1));
-    if(matches.length)CSS.highlights.set('hits',new Highlight(...matches));
+    if(colors&&matches.length)colors.set('hits',new Highlight(...matches));
     show(jump);
   }
   function open(){
@@ -106,7 +114,7 @@ const ChatFind=(()=>{
       const details=el('span','choiceText');
       details.append(el('b','',(t.label||p.session)+'  ·  '+p.window+'.'+p.index+'  ·  '+program(p)),
         el('span','',(t.label?p.session+'  ·  ':'')+short(p.path,t.server)));
-      row.append(el('span','clusterLabel '+t.server.tone,t.server.name),mark(p),details);
+      row.append(tint(el('span','clusterLabel',t.server.name),t.server),mark(p),details);
       if(t.draft.trim())row.append(el('small','',tr('草稿','Draft')));
       if(!t.server.online||t.missing)row.append(el('small','',tr('离线','Offline')));
       else if(t===active)row.append(el('small','',tr('当前','Current')));

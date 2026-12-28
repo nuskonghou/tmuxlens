@@ -13,9 +13,9 @@ if (pkg && !/^TmuxLens-v[\d.]+(?:-[\w.-]+)?-win-x64\.zip$/.test(pkg)) {
 let html = read('index.html')
   .replace('<link rel="stylesheet" href="site.css">', () => '<style>\n' + read('site.css') + '</style>')
   .replace(/<script src="([\w.-]+\.js)"><\/script>/g, (_, file) => '<script>\n' + read(file) + '</script>')
-  .replace(/(["'])((?:screenshots|assets)\/[\w.-]+\.png)\1/g, (_, quote, file) => {
+  .replace(/(["'])((?:screenshots|assets)\/[\w.-]+\.(png|svg))\1/g, (_, quote, file, kind) => {
     const image = readFileSync(new URL(file, docs)).toString('base64');
-    return quote + 'data:image/png;base64,' + image + quote;
+    return quote + 'data:image/' + (kind === 'svg' ? 'svg+xml' : kind) + ';base64,' + image + quote;
   })
   .replace("img-src 'self' data:", "img-src data:")
   .replace("style-src 'self' 'unsafe-inline'", "style-src 'unsafe-inline'")

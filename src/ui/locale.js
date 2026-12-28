@@ -8,6 +8,8 @@ function keyLabel(text){return mac?text.replace(/Ctrl ?\+ ?Shift ?\+ ?/,'⇧⌘'
 const I18n=(()=>{
   const english={
     "连接远程服务器": "Connect to a server",
+    "交接": "Hand off",
+    "把这个项目交给另一台服务器上的 agent": "Hand this project over to an agent on another server",
     "使用 SSH 命令或已保存的连接，打开远程会话与集群看板。": "Use an SSH command or a saved connection to access remote sessions and cluster resources.",
     "ssh user@host 或 ssh -p 2222 root@host": "ssh user@host or ssh -p 2222 root@host",
     "SSH 命令": "SSH command",
@@ -16,6 +18,8 @@ const I18n=(()=>{
     "管理服务器": "Manage servers",
     "通过本机 OpenSSH 连接": "Connects through local OpenSSH",
     "组件许可": "Licenses",
+    "作者 · GitHub @nuskonghou": "Author · GitHub @nuskonghou",
+    "在浏览器中打开 github.com/nuskonghou": "Open github.com/nuskonghou in your browser",
     "断开当前服务器": "Disconnect this server",
     "添加或管理 SSH 连接": "Add or manage SSH connections",
     "集群看板": "Cluster",
@@ -33,14 +37,19 @@ const I18n=(()=>{
     "已打开的终端": "Open terminals",
     "新建 tmux 会话 · Ctrl+T": "New tmux session · Ctrl+T",
     "查找已打开的标签 · Ctrl+Shift+P": "Find open tabs · Ctrl+Shift+P",
+    "新建窗口": "New window",
+    "新建窗口 · Ctrl+Shift+N": "New window · Ctrl+Shift+N",
+    "把标签移到另一个窗口": "Move a tab to another window",
+    "拖出标签栏": "Drag it off the tab bar",
     "选择会话": "Choose a session",
     "查找已加载的对话 · Ctrl+F": "Find in this conversation · Ctrl+F",
-    "阅读": "Reader",
+    "对话": "Chat",
     "终端": "Terminal",
     "显示或收起远程文件": "Toggle remote files",
     "文件": "Files",
     "新建会话": "New session",
     "正在连接终端…": "Connecting to terminal…",
+    "重试": "Retry",
     "仅在本地调整字号，保留远端窗口尺寸": "Adjust the local font size without resizing the remote pane",
     "适应宽度": "Fit width",
     "将已上传文件的路径粘贴进终端": "Paste uploaded file paths into the terminal",
@@ -55,11 +64,11 @@ const I18n=(()=>{
     "上一处 · Shift+Enter": "Previous · Shift+Enter",
     "下一处 · Enter": "Next · Enter",
     "关闭查找 · Esc": "Close search · Esc",
-    "加载更多历史": "Load earlier messages",
     "回到底部": "Jump to latest",
     "直接向窗格发送回车": "Send Enter to the pane",
     "向当前窗格发送 Ctrl+C": "Send Ctrl+C to the current pane",
     "输入消息，或拖入文件、粘贴截图…": "Type a message, drop files or paste a screenshot…",
+    "在终端中操作": "Open in Terminal",
     "上传文件并插入远程路径": "Upload files and insert their remote paths",
     "仅将文字贴入远程输入框": "Paste into the remote prompt without submitting",
     "仅粘贴": "Paste only",
@@ -138,14 +147,22 @@ const I18n=(()=>{
   }
   if(mac)for(const key of document.querySelectorAll('[data-mac]'))key.textContent=key.dataset.mac;
   const buttons=document.querySelectorAll('#language button');
-  function apply(){
+  function paint(){
     document.documentElement.lang=lang==='en'?'en':'zh-CN';
-    try{localStorage.setItem(key,lang)}catch{}
-    window.chrome.webview.postMessage({type:'language',lang});
     for(const update of bindings)update();
     for(const button of buttons)button.setAttribute('aria-pressed',String(button.dataset.locale===lang));
     for(const update of listeners)update();
   }
+  function apply(){
+    try{localStorage.setItem(key,lang)}catch{}
+    window.chrome.webview.postMessage({type:'language',lang});
+    paint();
+  }
+  // Every window follows a switch made in one of them.
+  window.addEventListener('storage',e=>{
+    if(e.key!==key||e.newValue===lang||!['zh','en'].includes(e.newValue))return;
+    lang=e.newValue;paint();
+  });
   for(const button of buttons)button.onclick=()=>{
     if(lang===button.dataset.locale||document.getElementById('start').hidden)return;
     lang=button.dataset.locale;apply();

@@ -59,13 +59,13 @@ const Tasks=(()=>{
     }
     $('readyCount').hidden=!unseen;$('readyCount').textContent=unseen+tr(' 完成',' done');
     $('tabMenu').hidden=tabs.length<2&&!unseen;
-    for(const row of $('tabs').children){
+    for(const row of $('tabs').querySelectorAll('.tab')){
       const t=row.tabRef;if(!t)continue;
       const status=state(t);
       row.dataset.task=status||'';
       row.classList.toggle('unseen',!!t.unread);
       const b=row.querySelector('.openTab');
-      b.title=row.baseTitle+(status?' · '+name(t):'')+tr('\n双击改名 · 拖动排序','\nDouble-click to rename · Drag to reorder');
+      b.title=row.baseTitle+(status?' · '+name(t):'')+tr('\n双击改名 · 拖动排序，拖出去成为新窗口','\nDouble-click to rename · Drag to reorder, or out into a new window');
     }
     const status=state(active),chip=$('taskState');
     chip.hidden=!status;chip.dataset.task=status||'';

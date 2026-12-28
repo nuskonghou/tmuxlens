@@ -357,6 +357,10 @@ const Cluster=(()=>{
   // Counts are Slurm allocations. Node state can be MIXED even if all cards are assigned.
   const gpuRestricted=n=>category(n)==='reserved'||!['IDLE','ALLOCATED','MIXED'].includes(stateOf(n));
   const hasSpareGpu=n=>n.gpu>0&&!gpuRestricted(n)&&n.used!=null&&n.used<n.gpu;
+  function spare(s){
+    if(!s.data?.nodes.length)return null;
+    return s.data.nodes.filter(hasSpareGpu).reduce((sum,n)=>sum+n.gpu-n.used,0);
+  }
   function gpuMap(s,d){
     const nodes=d.nodes.filter(n=>n.gpu>0);
     const byType=new Map();
@@ -775,5 +779,5 @@ const Cluster=(()=>{
   });
   setInterval(update,10000);
   document.addEventListener('visibilitychange',update);
-  return {paint,reset,load,navigate,resume};
+  return {paint,reset,load,navigate,resume,spare};
 })();

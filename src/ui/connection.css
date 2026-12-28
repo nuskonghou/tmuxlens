@@ -17,7 +17,7 @@
 .mascot[data-pose=info]{--frame:9}
 
 /* Keep pixel edges local to connection controls. */
-:where(.linkDialog,#tmuxSetup,#blank,#linkNotice,#quickHost,#both,#language){
+:where(.linkDialog,#tmuxSetup,#blank,#linkNotice,#quickHost,#both,#language,.promptOverlay){
   --step:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% calc(100% - 8px),calc(100% - 4px) calc(100% - 8px),calc(100% - 4px) calc(100% - 4px),calc(100% - 8px) calc(100% - 4px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 8px),0 calc(100% - 8px));
 }
 :is(.linkDialog,#tmuxSetup,#blank,#quickHost) .primary,#both{
@@ -75,16 +75,16 @@ body:has(:is(#login,#failure)[open]) #blank{visibility:hidden}
 .connectionScene .mascot{--size:144px;margin-bottom:24px}
 /* The two towers exchange packets only while the SSH connection is pending. */
 @media(prefers-reduced-motion:no-preference){
-  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry]) .mascot{
+  .connectionScene:has([data-pose=connecting],[data-pose=retry]) .mascot{
     animation:linkHover 1.8s steps(3,end) infinite
   }
-  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::before,
-  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::after{
+  .connectionScene:has([data-pose=connecting],[data-pose=retry])::before,
+  .connectionScene:has([data-pose=connecting],[data-pose=retry])::after{
     content:"";position:absolute;left:13%;top:48%;width:8px;height:8px;
     color:#158262;background:currentColor;box-shadow:-8px 0 0 -2px currentColor,-16px 0 0 -2px #88c9a7;
     animation:linkPacket 1.8s steps(10,end) infinite
   }
-  .connectionScene:has(#blankArt[data-pose=connecting],#blankArt[data-pose=retry])::after{
+  .connectionScene:has([data-pose=connecting],[data-pose=retry])::after{
     color:#e45818;top:36%;animation-delay:-.9s;animation-direction:reverse;transform:scaleX(-1)
   }
 }

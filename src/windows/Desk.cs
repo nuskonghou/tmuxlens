@@ -23,8 +23,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle(App.ProductName)]
 [assembly: AssemblyProduct(App.ProductName)]
 [assembly: AssemblyDescription("Workspace for remote coding agents and GPU jobs")]
-[assembly: AssemblyVersion("0.3.0.0")]
-[assembly: AssemblyFileVersion("0.3.0.0")]
+[assembly: AssemblyVersion("0.4.0.0")]
+[assembly: AssemblyFileVersion("0.4.0.0")]
 
 static class App {
     public const string ProductName = "TmuxLens";
@@ -139,10 +139,20 @@ static class App {
         } catch { return 1; }
     }
     [MethodImpl(MethodImplOptions.NoInlining)] static void Run(string runtime) {
-        CoreWebView2Environment.SetLoaderDllFolderPath(runtime);
-        Application.EnableVisualStyles();
-        Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new Desk());
+        // Launching a shortcut again restores the workspace for this profile.
+        // SSH_ASKPASS already branched off in Main and must never signal it.
+        string profile = Root.TrimEnd('\\','/').ToUpperInvariant();
+        string name;
+        using (var hash = System.Security.Cryptography.SHA256.Create())
+            name = @"Local\TmuxLens.Show." + BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(profile)));
+        bool first;
+        using (var show = new EventWaitHandle(false, EventResetMode.AutoReset, name, out first)) {
+            if (!first) { show.Set(); return; }
+            CoreWebView2Environment.SetLoaderDllFolderPath(runtime);
+            Application.EnableVisualStyles();
+            Application.SetCompatibleTextRenderingDefault(false);
+            Application.Run(new Workspace(show));
+        }
     }
 }
 
@@ -202,9 +212,37 @@ sealed class Connection : IDisposable {
     readonly Dictionary<string,string> typed = new Dictionary<string,string>();
     volatile TaskCompletionSource<string> reply;
     volatile int question;
+    // Avoid parsing large, frequent frames twice. For other JSON lines, distinguish
+    // bridge messages from login banners by their fields, regardless of key order.
+    // The id also names the window that the packet is for.
+    internal static bool IsBridgePacket(string line, out bool ready, out int window) {
+        ready=false;
+        window=0;
+        if (line.StartsWith("{\"id\":",StringComparison.Ordinal)) {
+            long id=0;
+            for (int i=6;i<line.Length && line[i]>='0' && line[i]<='9';i++) id=id*10+line[i]-'0';
+            window=(int)(id%Workspace.MaxWindows);
+            return true;
+        }
+        if (!line.StartsWith("{",StringComparison.Ordinal)) return false;
+        try {
+            var packet=new JavaScriptSerializer { MaxJsonLength=Int32.MaxValue }.Deserialize<Dictionary<string,object>>(line);
+            object value;
+            if (packet.TryGetValue("ready",out value) && value is bool) {
+                ready=(bool)value;
+                return true;
+            }
+            if (!packet.TryGetValue("id",out value) || !(value is int)) return false;
+            window=(int)value%Workspace.MaxWindows;
+            return true;
+        } catch (ArgumentException) { return false; }
+          catch (InvalidOperationException) { return false; }
+    }
+    // A background retry stays quiet: it never opens a sign-in dialog unasked.
+    public volatile bool Quiet;
     // Remembered answers live in this process only, so a dropped connection can come back by itself.
-    public void Start(string destinationArgs, bool quiet, Dictionary<string,string> remembered,
-                      Action<string> receive, Action<string> ended, Action<int,string,bool> ask) {
+    public void Start(string destinationArgs, Dictionary<string,string> remembered,
+                      Action<string,bool,int> receive, Action<string> ended, Action<int,string,bool> ask) {
         bool modern;
         string ssh = OpenSsh.Find(out modern);
         if (ssh == null) throw new FileNotFoundException(App.Tr("这台电脑没有 ssh 命令。请在 Windows「设置 › 系统 › 可选功能」里添加 OpenSSH 客户端，或安装 Git for Windows。",
@@ -224,8 +262,11 @@ sealed class Connection : IDisposable {
             proc.StartInfo.EnvironmentVariables["SSH_ASKPASS"] = App.AskProgram();
             proc.StartInfo.EnvironmentVariables["SSH_ASKPASS_REQUIRE"] = "force";
             proc.StartInfo.EnvironmentVariables[PipeVariable] = pipe;
-            Task.Factory.StartNew(delegate { Answer(pipe,quiet,remembered,ended,ask); },TaskCreationOptions.LongRunning);
+            Task.Factory.StartNew(delegate { Answer(pipe,remembered,ended,ask); },TaskCreationOptions.LongRunning);
         }
+        StartBridge(modern,remembered,receive,ended);
+    }
+    void StartBridge(bool modern, Dictionary<string,string> remembered, Action<string,bool,int> receive, Action<string> ended) {
         proc.ErrorDataReceived += delegate(object sender,DataReceivedEventArgs a) {
             if (a.Data != null) lock(errors) {
                 errors.AppendLine(a.Data);
@@ -254,12 +295,15 @@ sealed class Connection : IDisposable {
             try {
                 string line;
                 while (closed==0 && (line=proc.StandardOutput.ReadLine())!=null) {
-                    if (line.StartsWith("{\"ready\":true")) {
+                    bool ready;
+                    int window;
+                    if (!IsBridgePacket(line,out ready,out window)) continue;
+                    if (ready) {
                         lock(remembered) foreach (var pair in typed) remembered[pair.Key]=pair.Value;
                         // A mistyped password must not be reported as the reason for a later disconnect.
                         lock(errors) errors.Length=0;
                     }
-                    if (line.StartsWith("{\"ready\":") || line.StartsWith("{\"id\":")) receive(line);
+                    receive(line,ready,window);
                 }
                 if (closed==0) {
                     proc.WaitForExit(600);
@@ -272,7 +316,7 @@ sealed class Connection : IDisposable {
             } catch (Exception e) { if (closed==0) ended(e.Message); }
         },TaskCreationOptions.LongRunning);
     }
-    void Answer(string pipe,bool quiet,Dictionary<string,string> remembered,Action<string> ended,Action<int,string,bool> ask) {
+    void Answer(string pipe,Dictionary<string,string> remembered,Action<string> ended,Action<int,string,bool> ask) {
         var seen = new HashSet<string>();
         var access = new PipeSecurity();
         access.AddAccessRule(new PipeAccessRule(WindowsIdentity.GetCurrent().User,PipeAccessRights.FullControl,AccessControlType.Allow));
@@ -293,7 +337,7 @@ sealed class Connection : IDisposable {
                         else if (keep) remembered.TryGetValue(prompt,out answer);
                     }
                     if (answer==null) {
-                        if (quiet) { ended(App.Tr("需要重新登录，请点「重新连接」。","Sign in again to continue. Select Reconnect.")); return; }
+                        if (Quiet) { ended(App.Tr("需要重新登录，请点「重新连接」。","Sign in again to continue. Select Reconnect.")); return; }
                         var next = new TaskCompletionSource<string>();
                         reply = next;
                         question = Interlocked.Increment(ref serial);
@@ -320,11 +364,13 @@ sealed class Connection : IDisposable {
         if (Interlocked.Exchange(ref closed,1)!=0) return;
         stop.Set();
         queue.CompleteAdding();
-        Task.Run(delegate {
+        // A foreground thread lets the last SSH process finish cleanup even
+        // when Exit has already stopped the UI message loop.
+        new Thread(delegate() {
             try { if(!proc.WaitForExit(1200) && job==IntPtr.Zero) proc.Kill(); } catch { }
             if(job!=IntPtr.Zero) { TerminateJobObject(job,0); CloseHandle(job); }
             try { proc.Dispose(); } catch { }
-        });
+        }).Start();
     }
 }
 
@@ -385,37 +431,275 @@ sealed class RuntimeBanner : Panel {
     }
 }
 
+// One server in use. Every window that shows it shares the same SSH connection.
+sealed class Link {
+    public readonly Connection Ssh = new Connection();
+    public readonly List<Desk> Windows = new List<Desk>();
+    public bool Ready;
+    public object Question;
+}
+
+// Says where a tab will go while it is dragged outside its window.
+sealed class DragNote : Form {
+    readonly Label text = new Label{AutoSize=true,Padding=new Padding(11,8,11,8),ForeColor=Color.White,UseMnemonic=false};
+    public DragNote() {
+        FormBorderStyle=FormBorderStyle.None;
+        ShowInTaskbar=false;
+        StartPosition=FormStartPosition.Manual;
+        BackColor=Color.FromArgb(16,102,81);
+        Font=new Font("Segoe UI",10);
+        AutoSize=true;
+        AutoSizeMode=AutoSizeMode.GrowAndShrink;
+        Controls.Add(text);
+    }
+    protected override bool ShowWithoutActivation { get { return true; } }
+    // Topmost, not in Alt+Tab, never active and never under the pointer.
+    protected override CreateParams CreateParams { get { var p=base.CreateParams; p.ExStyle|=0x08000000|0x80|0x20|0x8; return p; } }
+    public void Follow(Point at,string message) {
+        if(text.Text!=message) text.Text=message;
+        Location=new Point(at.X+16,at.Y+18);
+        if(!Visible) Show();
+    }
+}
+
+// Owns what the windows share: the connections, the tray icon and the windows themselves.
+sealed class Workspace : ApplicationContext {
+    // The bridge splits request ids by the same number.
+    public const int MaxWindows = 64;
+    [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(Point point);
+    [DllImport("user32.dll")] static extern IntPtr GetAncestor(IntPtr window,uint kind);
+    // The window used last is at the end.
+    readonly List<Desk> windows = new List<Desk>();
+    readonly Dictionary<string, Link> links = new Dictionary<string, Link>();
+    readonly Dictionary<string, Dictionary<string,string>> remembered = new Dictionary<string, Dictionary<string,string>>();
+    readonly NotifyIcon tray = new NotifyIcon();
+    readonly SynchronizationContext ui;
+    readonly RegisteredWaitHandle wake;
+    DragNote note;
+    int slot;
+    public bool Quitting { get; private set; }
+    public bool Single { get { return windows.Count==1; } }
+    public Workspace(EventWaitHandle show) {
+        var first=Open(null,null,null);
+        ui=SynchronizationContext.Current;
+        var menu=new ContextMenuStrip();
+        menu.Items.Add("",null,delegate { ShowWindows(); });
+        menu.Items.Add("",null,delegate { ShowWindows(); windows[windows.Count-1].Post(new {newWindow=true}); });
+        menu.Items.Add("",null,delegate { Quit(); });
+        tray.ContextMenuStrip=menu;
+        tray.Icon=first.Icon ?? SystemIcons.Application;
+        tray.Text=App.ProductName;
+        UpdateLanguage();
+        tray.MouseClick+=delegate(object sender,MouseEventArgs e) {
+            if(e.Button==MouseButtons.Left) ShowWindows();
+        };
+        tray.Visible=true;
+        wake=ThreadPool.RegisterWaitForSingleObject(show,delegate { UI(ShowWindows); },null,Timeout.Infinite,false);
+    }
+    public void UpdateLanguage() {
+        tray.ContextMenuStrip.Items[0].Text=App.Tr("显示 TmuxLens","Show TmuxLens");
+        tray.ContextMenuStrip.Items[1].Text=App.Tr("新建窗口","New window");
+        tray.ContextMenuStrip.Items[2].Text=App.Tr("退出","Exit");
+    }
+    void UI(Action work) { try { ui.Post(delegate { work(); },null); } catch(InvalidOperationException) { } }
+    void ShowWindows() {
+        foreach(var window in windows.ToArray()) window.Reveal();
+    }
+    void Quit() {
+        Quitting=true;
+        foreach(var window in windows.ToArray()) window.Close();
+    }
+    // A new window takes the size of the one it comes from. "open" says what to show in it.
+    public Desk Open(Desk from,object open,Point? at) {
+        if(windows.Count>=MaxWindows-1) throw new InvalidOperationException(App.Tr("打开的窗口太多了。","Too many windows are open."));
+        do slot=slot%(MaxWindows-1)+1; while(windows.Exists(w=>w.Slot==slot));
+        var window=new Desk(this,slot,from,open,at);
+        windows.Add(window);
+        window.Activated+=delegate { windows.Remove(window); windows.Add(window); };
+        window.FormClosed+=delegate { Closed(window); };
+        window.Show();
+        return window;
+    }
+    void Closed(Desk window) {
+        windows.Remove(window);
+        EndDrag();
+        foreach(var host in new List<string>(links.Keys)) Leave(window,host);
+        if(windows.Count>0) return;
+        wake.Unregister(null);
+        tray.Visible=false;
+        tray.ContextMenuStrip.Dispose();
+        tray.Dispose();
+        ExitThread();
+    }
+    public void Tell(Desk except,object message) {
+        foreach(var window in windows) if(window!=except) window.Post(message);
+    }
+
+    // Dragging a tab out of a window
+    Desk At(Point point) {
+        IntPtr root=GetAncestor(WindowFromPoint(point),2);
+        return windows.Find(w=>w.IsHandleCreated && w.Handle==root);
+    }
+    public void Drag(Desk from,string name,bool all,Point at) {
+        var target=At(at);
+        if(note==null) note=new DragNote();
+        string place=target!=null&&target!=from ? App.Tr("移到这个窗口","Move to this window") : all ? "" : App.Tr("移到新窗口","Move to new window");
+        note.Follow(at,place=="" ? name : place+" · "+name);
+    }
+    public void EndDrag() { if(note!=null) note.Hide(); }
+    // The only tab of a window has nothing to gain from a new one.
+    public bool Drop(Desk from,object open,bool all,Point at) {
+        var target=At(at);
+        if(target!=null&&target!=from) {
+            if(!target.Loaded) throw new InvalidOperationException(App.Tr("那个窗口还没准备好，请再试一次。","That window is not ready yet. Try again."));
+            target.Post(new {adopt=open});
+            target.Activate();
+            return true;
+        }
+        if(all) return false;
+        Open(from,open,at);
+        return true;
+    }
+
+    // Connections
+    public bool InUse(string host) { return links.ContainsKey(host); }
+    public void Connect(Desk window,string host,string args,bool quiet) {
+        Leave(window,host);
+        Link link;
+        if(links.TryGetValue(host,out link)) {
+            link.Windows.Add(window);
+            if(!quiet) link.Ssh.Quiet=false;
+            if(link.Ready) window.Post(new {source=host,joined=true});
+            else if(link.Question!=null) window.Post(new {source=host,waiting=true});
+            return;
+        }
+        Dictionary<string,string> answers;
+        if(!remembered.TryGetValue(host,out answers)) remembered[host]=answers=new Dictionary<string,string>();
+        links[host]=link=new Link();
+        link.Windows.Add(window);
+        link.Ssh.Quiet=quiet;
+        Action<Action> live=work=>UI(delegate {
+            Link current;
+            if(links.TryGetValue(host,out current) && current==link) work();
+        });
+        string source="{\"source\":"+new JavaScriptSerializer().Serialize(host)+",\"response\":";
+        try { link.Ssh.Start(args,answers,(line,ready,to)=>live(delegate {
+            if(ready) link.Ready=true;
+            // Only the first packet is for everyone. All others name a window.
+            foreach(var member in link.Windows.ToArray()) if(!link.Ready || ready || member.Slot==to) member.PostText(source+line+"}");
+        }),error=>live(delegate { Lose(host,error); }),(id,prompt,again)=>live(delegate {
+            link.Question=new {source=host,ask=new {id=id,prompt=prompt,again=again}};
+            Ask(host,link);
+        })); } catch(Exception e) { Lose(host,e.Message); }
+    }
+    // One window asks. The others wait for its answer.
+    static void Ask(string host,Link link) {
+        foreach(var member in link.Windows) member.Post(member==link.Windows[0] ? link.Question : new {source=host,waiting=true});
+    }
+    public void Answer(string host,int id,string text) {
+        Link link;
+        if(!links.TryGetValue(host,out link)) return;
+        link.Question=null;
+        link.Ssh.Reply(id,text);
+        foreach(var member in link.Windows) if(member!=link.Windows[0]) member.Post(new {source=host,waiting=false});
+    }
+    void Lose(string host,string error) {
+        Link link;
+        if(!links.TryGetValue(host,out link)) return;
+        links.Remove(host);
+        link.Ssh.Dispose();
+        foreach(var member in link.Windows) member.Post(new {source=host,lost=error});
+    }
+    // The connection closes when no window uses it any more.
+    void Leave(Desk window,string host) {
+        Link link;
+        if(!links.TryGetValue(host,out link) || !link.Windows.Contains(window)) return;
+        bool asked=link.Windows[0]==window;
+        link.Windows.Remove(window);
+        if(link.Windows.Count==0) { links.Remove(host); link.Ssh.Dispose(); }
+        else if(link.Ready) { try { link.Ssh.Request("{\"id\":"+window.Slot+",\"op\":\"leave\"}"); } catch(IOException) { } }
+        else if(asked && link.Question!=null) Ask(host,link);
+    }
+    public void Disconnect(Desk window,string host) {
+        Leave(window,host);
+        if(!links.ContainsKey(host)) remembered.Remove(host);
+    }
+    public void Request(Desk window,string host,string line) {
+        Link link;
+        if(!links.TryGetValue(host,out link) || !link.Windows.Contains(window)) throw new IOException(App.Tr("SSH 连接已断开。","SSH is disconnected."));
+        link.Ssh.Request(line);
+    }
+}
+
 sealed class Desk : Form {
     // Keep the embedded page origin stable for localStorage (language, recent panes, stars).
     const string Page = "https://panedesk.invalid/";
     readonly WebView2 browser = new WebView2();
     readonly JavaScriptSerializer json = new JavaScriptSerializer{MaxJsonLength=16000000};
-    readonly Dictionary<string, Connection> connections = new Dictionary<string, Connection>();
-    readonly Dictionary<string, Dictionary<string,string>> remembered = new Dictionary<string, Dictionary<string,string>>();
+    readonly Workspace app;
+    readonly object open;
+    public readonly int Slot;
+    public bool Loaded { get; private set; }
+    bool asked, sure;
     FileStream output;
     string destination, partial, downloadKey;
     long expectedBytes;
-    public Desk() {
+    public Desk(Workspace app,int slot,Desk from,object open,Point? at) {
+        this.app=app;
+        this.open=open;
+        Slot=slot;
         Text=App.ProductName;
         // ExtractAssociatedIcon rejects network paths such as \\nas\tools\TmuxLens.exe.
         try { Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath); } catch(ArgumentException) { }
         BackColor=Color.FromArgb(247,249,249);
-        StartPosition=FormStartPosition.CenterScreen;
+        StartPosition=from==null ? FormStartPosition.CenterScreen : FormStartPosition.Manual;
+        if(from!=null) Location=at ?? from.Location;
         AutoScaleMode=AutoScaleMode.Dpi;
         AutoScaleDimensions=new SizeF(96,96);
         float scale;
         // CreateGraphics creates the window handle and centers the initial 300x300 form.
         // Use that monitor's DPI and work area, then center the final size before showing it.
         using (var g=CreateGraphics()) scale=g.DpiX/96f;
-        var area=Screen.FromHandle(Handle).WorkingArea;
+        var area=from==null ? Screen.FromHandle(Handle).WorkingArea : Screen.FromPoint(Location).WorkingArea;
         MinimumSize=new Size(Math.Min((int)(770*scale),area.Width),Math.Min((int)(510*scale),area.Height));
-        Size=new Size(Math.Min((int)(1360*scale),(int)(area.Width*.92)), Math.Min((int)(890*scale),(int)(area.Height*.91)));
-        Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
+        if(from==null) {
+            Size=new Size(Math.Min((int)(1360*scale),(int)(area.Width*.92)), Math.Min((int)(890*scale),(int)(area.Height*.91)));
+            Location=new Point(area.Left+(area.Width-Width)/2,area.Top+(area.Height-Height)/2);
+        } else {
+            var old=from.WindowState==FormWindowState.Normal ? from.Bounds : from.RestoreBounds;
+            Size=new Size(Math.Min(old.Width,area.Width),Math.Min(old.Height,area.Height));
+            // A dropped tab lands under the pointer. Otherwise step aside from the first window.
+            var corner=at.HasValue ? new Point(at.Value.X-(int)(330*scale),at.Value.Y-(int)(50*scale)) : new Point(old.X+(int)(32*scale),old.Y+(int)(32*scale));
+            Location=new Point(Math.Max(area.Left,Math.Min(corner.X,area.Right-Width)),Math.Max(area.Top,Math.Min(corner.Y,area.Bottom-Height)));
+        }
         browser.Dock=DockStyle.Fill;
         browser.DefaultBackgroundColor=BackColor;
         Controls.Add(browser);
         Shown += Init;
-        FormClosed += delegate { foreach(var key in new List<string>(connections.Keys)) Disconnect(key); CancelSave(); };
+        FormClosed += delegate { CancelSave(); };
+    }
+    public void Reveal() {
+        if(!Visible) Show();
+        if(WindowState==FormWindowState.Minimized) WindowState=FormWindowState.Normal;
+        Activate();
+    }
+    void CloseNow() {
+        sure=true;
+        Close();
+    }
+    protected override void OnFormClosing(FormClosingEventArgs e) {
+        // Caption, taskbar and Alt+F4 hide the last window. Do not block shutdown.
+        if(e.CloseReason==CloseReason.UserClosing && !sure && !app.Quitting) {
+            if(app.Single) {
+                e.Cancel=true;
+                Hide();
+            } else if(Loaded && !asked) {
+                // The page knows about unsent drafts. A second click does not wait for it.
+                e.Cancel=asked=true;
+                Post(new {closing=true});
+            }
+        }
+        base.OnFormClosing(e);
     }
     // Windows 11 and updated Windows 10 include WebView2. Offer Microsoft's small installer elsewhere.
     async Task InstallWebView() {
@@ -452,7 +736,7 @@ sealed class Desk : Form {
                 try { environment=await CoreWebView2Environment.CreateAsync(null,Path.Combine(App.Root,"Browser")); }
                 catch(WebView2RuntimeNotFoundException) { if(installed) throw; }
                 if(environment!=null) break;
-                if(!RuntimeBanner.Prompt(this)) { Close(); return; }
+                if(!RuntimeBanner.Prompt(this)) { CloseNow(); return; }
                 await InstallWebView();
             }
             await browser.EnsureCoreWebView2Async(environment);
@@ -491,23 +775,18 @@ sealed class Desk : Form {
                     a.Response=environment.CreateWebResourceResponse(new MemoryStream(App.Bytes(path)),200,"OK","Content-Type: "+mime+"\r\nCache-Control: no-store");
                 else a.Response=environment.CreateWebResourceResponse(null,404,"Not Found","");
             };
+            await web.AddScriptToExecuteOnDocumentCreatedAsync("window.deskWindow="+json.Serialize(new {slot=Slot,open=open}));
             web.Navigate(Page);
         } catch(Exception e) {
             if(!IsDisposed){
                 try { RuntimeBanner.Prompt(this,e.GetBaseException().Message); }
                 catch { MessageBox.Show(e.GetBaseException().Message,App.ProductName+" · 无法加载窗口 / Could not load window"); }
-                Close();
+                CloseNow();
             }
         }
     }
-    void Post(object data) { if(!IsDisposed && browser.CoreWebView2!=null) browser.CoreWebView2.PostWebMessageAsJson(json.Serialize(data)); }
-    void UI(Action work) { if(IsHandleCreated && !IsDisposed) try { BeginInvoke(work); } catch(InvalidOperationException) {} }
-    void Disconnect(string host) {
-        Connection old;
-        if(!connections.TryGetValue(host,out old))return;
-        connections.Remove(host);
-        old.Dispose();
-    }
+    public void Post(object data) { PostText(json.Serialize(data)); }
+    public void PostText(string text) { if(!IsDisposed && browser.CoreWebView2!=null) browser.CoreWebView2.PostWebMessageAsJson(text); }
     static readonly string profilesPath=Path.Combine(App.Root,"connections.json");
     static void CheckName(string host) {
         if(!Regex.IsMatch(host,@"\A[\p{L}0-9_][\p{L}0-9_.-]{0,27}\z"))
@@ -564,7 +843,7 @@ sealed class Desk : Form {
     }
     void SaveProfile(string name,string command,bool replace){
         CheckName(name);
-        if(connections.ContainsKey(name))throw new IOException(App.Tr("请先断开此连接。","Disconnect from this server first."));
+        if(app.InUse(name))throw new IOException(App.Tr("请先断开此连接。","Disconnect from this server first."));
         var list=Profiles();
         if(command==null)list.Remove(name);
         else{
@@ -578,27 +857,10 @@ sealed class Desk : Form {
             if(File.Exists(profilesPath))File.Replace(tmp,profilesPath,null);
             else File.Move(tmp,profilesPath);
         }finally{if(File.Exists(tmp))File.Delete(tmp);}
-    }
-    void Connect(string host,string command,bool quiet) {
-        CheckName(host);
-        string args=ParseSsh(command);
-        Disconnect(host);
-        Dictionary<string,string> answers;
-        if(!remembered.TryGetValue(host,out answers)) remembered[host]=answers=new Dictionary<string,string>();
-        Connection c=connections[host]=new Connection();
-        Action<Action> live=work=>UI(delegate {
-            Connection current;
-            if(connections.TryGetValue(host,out current) && current==c) work();
-        });
-        c.Start(args,quiet,answers,line=>live(delegate {
-            browser.CoreWebView2.PostWebMessageAsJson("{\"source\":"+json.Serialize(host)+",\"response\":"+line+"}");
-        }),error=>live(delegate {
-            Disconnect(host);
-            Post(new {source=host,lost=error});
-        }),(id,prompt,again)=>live(delegate { Post(new {source=host,ask=new {id=id,prompt=prompt,again=again}}); }));
+        app.Tell(this,new {profilesChanged=true});
     }
     // Servers often have no internet access, so this PC fetches the official tmux build for them.
-    async void FetchTmux(int id,string file) {
+    async void FetchTmux(long id,string file) {
         try {
             if(!Regex.IsMatch(file,@"\Av[0-9a-z.]{1,12}/tmux-[0-9a-z.]{1,12}-linux-(?:x86_64|arm64)\.tar\.gz\z")) throw new ArgumentException(App.Tr("文件名无效。","Invalid file name."));
             ServicePointManager.SecurityProtocol|=SecurityProtocolType.Tls12;
@@ -627,17 +889,18 @@ sealed class Desk : Form {
     }
     void Receive(object sender, CoreWebView2WebMessageReceivedEventArgs e) {
         if(e.Source!=Page)return;
-        int id=0;
+        long id=0;
         string type="",host="";
         try {
             var msg=json.Deserialize<Dictionary<string,object>>(e.WebMessageAsJson);
             type=(string)msg["type"];
             if(msg.ContainsKey("cluster")) host=(string)msg["cluster"];
-            if(msg.ContainsKey("id")) id=Convert.ToInt32(msg["id"]);
+            if(msg.ContainsKey("id")) id=Convert.ToInt64(msg["id"]);
             object result=true;
             switch(type) {
                 case "language":
                     App.English=msg.ContainsKey("lang") && (msg["lang"] as string)=="en";
+                    app.UpdateLanguage();
                     if(id==0)return;
                     break;
                 case "zoom":
@@ -649,31 +912,36 @@ sealed class Desk : Form {
                     int total=Convert.ToInt32(msg["count"]);
                     Text=total>0?App.ProductName+" · "+total+App.Tr(" 项已报告完成",total==1?" task reported complete":" tasks reported complete"):App.ProductName;
                     break;
-                case "profiles":result=new List<KeyValuePair<string,string>>(Profiles());break;
+                case "profiles":Loaded=true;result=new List<KeyValuePair<string,string>>(Profiles());break;
                 case "saveProfile":SaveProfile(host,(string)msg["command"],Convert.ToBoolean(msg["replace"]));break;
                 case "removeProfile":SaveProfile(host,null,true);break;
-                case "connect":Connect(host,(string)msg["command"],msg.ContainsKey("quiet")&&Convert.ToBoolean(msg["quiet"]));return;
-                case "disconnect":Disconnect(host);remembered.Remove(host);return;
-                case "answer":
-                    Connection asking;
-                    if(connections.TryGetValue(host,out asking)) asking.Reply(Convert.ToInt32(msg["ask"]),(string)msg["text"]);
+                case "connect":
+                    CheckName(host);
+                    app.Connect(this,host,ParseSsh((string)msg["command"]),msg.ContainsKey("quiet")&&Convert.ToBoolean(msg["quiet"]));
                     return;
+                case "disconnect":app.Disconnect(this,host);return;
+                case "answer":app.Answer(host,Convert.ToInt32(msg["ask"]),(string)msg["text"]);return;
+                case "newWindow":app.Open(this,msg["open"],null);break;
+                case "drag":app.Drag(this,(string)msg["name"],Convert.ToBoolean(msg["all"]),Cursor.Position);return;
+                case "dragEnd":app.EndDrag();return;
+                case "drop":result=app.Drop(this,msg["open"],Convert.ToBoolean(msg["all"]),Cursor.Position);break;
+                case "closeWindow":if(!app.Single) CloseNow();return;
+                case "keepWindow":asked=false;return;
                 case "fetchTmux":FetchTmux(id,(string)msg["file"]);return;
-                case "call":
-                    Connection connection;
-                    if(!connections.TryGetValue(host,out connection)) throw new IOException(App.Tr("SSH 连接已断开。","SSH is disconnected."));
-                    connection.Request(e.WebMessageAsJson);return;
+                case "call":app.Request(this,host,e.WebMessageAsJson);return;
                 case "copy": Clipboard.SetText((string)msg["text"]);break;
                 case "pasteText":result=Clipboard.ContainsText()?Clipboard.GetText():"";break;
                 case "choose":result=Choose((string)msg["name"],(string)msg["key"],Convert.ToInt64(msg["length"]));break;
                 case "append":
                     if(output==null || downloadKey!=(string)msg["key"]) throw new IOException(App.Tr("下载已停止。","The download stopped."));
                     byte[] bytes=Convert.FromBase64String((string)msg["data"]);
-                    if(output.Position!=Convert.ToInt64(msg["offset"]) || output.Position+bytes.Length>expectedBytes)
+                    if(output.Position!=Convert.ToInt64(msg["offset"]) || expectedBytes>=0 && output.Position+bytes.Length>expectedBytes)
                         throw new IOException(App.Tr("下载数据顺序异常。","Download chunks arrived out of order."));
                     output.Write(bytes,0,bytes.Length);
                     break;
                 case "commit":
+                    // The size of an archive is known only once it is complete.
+                    if(expectedBytes<0) expectedBytes=Convert.ToInt64(msg["length"]);
                     if(output==null || downloadKey!=(string)msg["key"] || output.Position!=expectedBytes)
                         throw new IOException(App.Tr("下载不完整。","The download is incomplete."));
                     output.Dispose(); output=null;
@@ -682,6 +950,7 @@ sealed class Desk : Form {
                     partial=null; downloadKey=null;
                     break;
                 case "abort": if(downloadKey==(string)msg["key"]) CancelSave();break;
+                case "author":Process.Start("https://github.com/nuskonghou");break;
                 case "about":
                     using(var licenseWindow=new Form {Text=App.ProductName+" · "+App.Tr("组件许可","Licenses"),Width=760,Height=600,StartPosition=FormStartPosition.CenterParent}) {
                         var licenses=new TextBox {Dock=DockStyle.Fill, ReadOnly=true, Multiline=true, ScrollBars=ScrollBars.Vertical};
@@ -694,7 +963,7 @@ sealed class Desk : Form {
             }
             Post(new {id=id,ok=true,value=result});
         } catch(Exception ex) {
-            if(type=="connect"){ Disconnect(host); Post(new {source=host,lost=ex.Message}); }
+            if(type=="connect") Post(new {source=host,lost=ex.Message});
             else Post(new {id=id,ok=false,error=ex.Message});
         }
     }

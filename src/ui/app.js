@@ -1,11 +1,15 @@
 
 'use strict';
 const $=id=>document.getElementById(id);
+function setText(node,value){
+  if(node.textContent!==value)node.textContent=value;
+}
 const icons={
   filePlus:'M4 3h10l5 5v3M14 3v6h5M4 3v18h8M18 14v8m-4-4h8',
   folderPlus:'M3 6V5h6l2 2h10v5M3 6v13h8M17 13v8m-4-4h8',
   trash:'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   chart:'M3 3v18h18M8 16v-5m5 5V5m5 11V8',
+  windows:'M8 7V3h13v13h-5M3 8h13v13H3z',
   more:'M5 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M12 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2M19 11a1 1 0 1 1 0 2 1 1 0 1 1 0-2',
   star:'M12 2l3 6.5 7 1-5.2 5 .9 7-5.7-3.4-6 3.4 1-7-5-5 7-1z',
   pic:'M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zM3 17l5-5 5 5 3-3 5 5M17 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0',
@@ -25,6 +29,8 @@ const icons={
   x:'M6 6l12 12M6 18 18 6',file:'M5 3h9l5 5v13H5zM14 3v6h5M9 13h6M9 17h5',
   upload:'M12 16V3m-5 5 5-5 5 5M4 15v6h16v-6',download:'M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5',
   copy:'M9 9h11v12H9zM15 6V3H4v12h2',
+  relay:'M3 4h5v16H3zM16 4h5v16h-5zM10 12h4m-2-2 2 2-2 2',
+  person:'M16 8a4 4 0 1 1-8 0 4 4 0 0 1 8 0M4 21a8 8 0 0 1 16 0',
   caret:'M9 5l7 7-7 7',
   claude:'M12 2v20M2 12h20M5 5l14 14M19 5 5 19M8 3l8 18M3 16l18-8',
   codex:'M12 2l9 5v10l-9 5-9-5V7zM10 9l-3 3 3 3m4-6 3 3-3 3'
@@ -46,14 +52,19 @@ function el(tag,cls,text){
 function action(name,title,fn) {
   const b=el('button','icon');b.title=title;b.append(icon(name));b.onclick=fn;return b;
 }
-
+function textButton(text,fn,cls=''){
+  const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;
+}
 const web=window.chrome.webview;
+// Windows share one connection per server. The number at the end of each request id
+// says which window asked, so the answer finds its way back.
+const windowSlot=window.deskWindow?.slot||1;
 const pending=new Map(),tabs=[];
 let serial=0,active=null,toastHandle,transfer=null,listingRevision=0,creationServer=null;
 function newServer(name,command){
   return {name,command,online:false,connecting:false,canceled:false,home:'',machine:'',panes:[],error:'',timer:null,retry:null,
     attempts:0,epoch:0,refreshing:false,filter:'all',search:'',opened:new Set(),collapsed:new Set(),searchClosed:new Set(),
-    lastTab:null,seen:false,folder:'',parent:'',showHidden:false,adding:false,older:false,clockDelta:0};
+    lastTab:null,tabsFolded:true,seen:false,folder:'',parent:'',showHidden:false,adding:false,older:false,clockDelta:0};
 }
 const servers=Object.create(null);
 let current=newServer('','');
@@ -63,9 +74,9 @@ function notify(message,ms=3300){
 }
 function errorMessage(e){return String(e.message||e).slice(0,650)}
 function request(data,server=null,timeout=45000){
-  if(server&&!server.online)return Promise.reject(Error(server.name+tr(' 已断开。',' disconnected.')));
+  if(server&&!server.online&&data.op!=='hello')return Promise.reject(Error(server.name+tr(' 已断开。',' disconnected.')));
   return new Promise((resolve,reject)=>{
-    const id=++serial;
+    const id=++serial*64+windowSlot;
     const timer=setTimeout(()=>{
       pending.delete(id);reject(Error(data.op==='tmux-install'
         ?tr('服务器可能仍在安装，请稍后点「重新检测」。','Installation may still be running. Select Check again in a moment.')
@@ -85,6 +96,7 @@ function short(path,server=current){
 }
 function identity(p){return {pane:p.id,token:p.token,command:p.cmd}}
 function invalidate(s){
+  if(active?.server===s&&!$('stage').hidden)saveTab();
   clearLinkNotice(s);
   Cluster.reset(s);
   if(current===s)FilePreview.close();
@@ -99,8 +111,7 @@ function invalidate(s){
   }
   s.tracked='';
   for(const t of tabs)if(t.server===s){
-    Tasks.clear(t);t.verified='';t.loading=t.fetchingHistory=t.wantHistory=false;
-    t.menu=t.commandEdit=t.completing=null;t.tag='';t.rev++;
+    Tasks.clear(t);resetInput(t);t.loading=t.fetchingHistory=t.wantHistory=false;t.rev++;
   }
   Tasks.paint();
 }
@@ -145,6 +156,31 @@ function disconnect(){
     $('start').hidden=false;$('shell').hidden=true;PageZoom.sync();
   }
 }
+function opened(s,m,joined){
+  const restored=!!s.attempts;
+  clearTimeout(s.timer);s.online=s.seen=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
+  s.folder=s.home;s.parent=s.home;
+  s.tmux=m.tmux!==false;s.slurm=!!m.slurm;
+  s.setup={offer:m.setup,busy:false,skipped:false,message:''};
+  s.clockDelta=m.sampledAt?m.sampledAt-Date.now()/1000:0;
+  syncPanes(s,m.panes);
+  if(current===s)activate(active,s);else renderServer();
+  if(s.slurm)Cluster.load(s);
+  if(joined)return;
+  if(m.notice)notify(s.name+' · tmux · '+m.notice,8000);
+  else if(s.tmux&&$('blank').hidden)showLinkNotice(s,(restored?tr('已重新连接 ','Reconnected to '):tr('已连接 ','Connected to '))+s.name);
+}
+// Another window already has this server open. Use its connection and ask for the current state.
+async function join(s){
+  const epoch=s.epoch;
+  try{
+    const m=await rpc(s,'hello');
+    if(s.epoch===epoch&&s.connecting)opened(s,m,true);
+  }catch(e){
+    if(s.epoch!==epoch||!s.connecting)return;
+    web.postMessage({type:'disconnect',cluster:s.name});offline(s,errorMessage(e));
+  }
+}
 web.addEventListener('message',({data:packet})=>{
   const s=typeof packet.source==='string'?servers[packet.source]:null,m=packet.response||packet;
   if(packet.lost&&s){if(s.connecting||s.online)offline(s,packet.lost);return}
@@ -152,6 +188,12 @@ web.addEventListener('message',({data:packet})=>{
     if(!s.connecting)return;
     clearTimeout(s.timer);Login.open(s,packet.ask);return;
   }
+  if('waiting' in packet&&s){
+    // Another window is asking for the password. It may take a while to type.
+    if(s.connecting){if(packet.waiting)clearTimeout(s.timer);else watchConnection(s)}
+    return;
+  }
+  if(packet.joined&&s){if(s.connecting)join(s);return}
   if(m.ready===false&&s){
     if(!s.connecting)return;
     web.postMessage({type:'disconnect',cluster:s.name});
@@ -160,18 +202,7 @@ web.addEventListener('message',({data:packet})=>{
     return;
   }
   if(m.ready&&s){
-    if(!s.connecting)return;
-    const restored=!!s.attempts;
-    clearTimeout(s.timer);s.online=s.seen=true;s.connecting=false;s.attempts=0;s.machine=m.host;s.home=m.home;s.error='';
-    s.folder=s.home;s.parent=s.home;
-    s.tmux=m.tmux!==false;s.slurm=!!m.slurm;
-    s.setup={offer:m.setup,busy:false,skipped:false,message:''};
-    s.clockDelta=m.sampledAt?m.sampledAt-Date.now()/1000:0;
-    syncPanes(s,m.panes);
-    if(current===s)activate(active,s);else renderServer();
-    if(s.slurm)Cluster.load(s);
-    if(m.notice)notify(s.name+' · tmux · '+m.notice,8000);
-    else if(s.tmux&&$('blank').hidden)showLinkNotice(s,(restored?tr('已重新连接 ','Reconnected to '):tr('已连接 ','Connected to '))+s.name);
+    if(s.connecting)opened(s,m);
     return;
   }
   if(m.task&&s){Tasks.receive(s,m.task);return}
@@ -186,7 +217,7 @@ function showServer(s){
   if(s!==current||!active)activate(s.lastTab&&tabs.includes(s.lastTab)?s.lastTab:null,s);
   if(!s.online&&!s.connecting)connect(s);
 }
-$('about').onclick=()=>local('about').catch(e=>notify(errorMessage(e)));
+for(const id of ['about','author'])$(id).onclick=()=>local(id).catch(e=>notify(errorMessage(e)));
 $('disconnect').onclick=disconnect;
 $('relink').onclick=()=>connect(current);
 $('fold').onclick=()=>$('shell').classList.toggle('folded');
@@ -306,16 +337,21 @@ function mark(p){
   return node;
 }
 function program(p){return p.agent==='Claude'?'Claude Code':p.agent||p.cmd}
+function windowTitle(p){
+  const name=p.windowName?.trim();
+  return name&&![p.cmd,p.agent,program(p),p.session].some(v=>v&&v.toLowerCase()===name.toLowerCase())?name:program(p);
+}
 // Keep just the last-use times for tmux session IDs, independent of linked windows.
 const Recent=(()=>{
   const week=7*86400,key='panedesk.recent.v1';
   const clock=()=>Date.now()/1000;
-  let stamps={};
-  try{
+  const stamps={};
+  function load(){
     const saved=JSON.parse(localStorage.getItem(key)||'{}');
-    for(const [id,value] of Object.entries(saved))if(typeof value==='number'&&Math.abs(value-clock())<=week)stamps[id]=value;
-    localStorage.setItem(key,JSON.stringify(stamps));
-  }catch{}
+    for(const [id,value] of Object.entries(saved))if(typeof value==='number'&&Math.abs(value-clock())<=week)stamps[id]=Math.max(value,stamps[id]||0);
+  }
+  try{load();localStorage.setItem(key,JSON.stringify(stamps))}catch{}
+  window.addEventListener('storage',e=>{if(e.key===key)try{load()}catch{}});
   function sessionId(s,p){return [s.name,p.token.split(':').slice(0,2).join(':'),p.sid].join('|')}
   function touch(s,p){
     if(!s.online||!p.sid)return;
@@ -401,7 +437,7 @@ function drawList(){
   if(!sorted.length&&current.online)frag.append(el('div','placeholder',current.panes.length?tr('没有匹配的窗格','No matching panes'):tr('还没有 tmux 会话','No tmux sessions yet')));
   $('sessions').replaceChildren(frag);
 }
-let draggedTab=null,renaming=null,lastClick=null;
+let renaming=null,lastClick=null;
 function modalOpen(){return !!document.querySelector('dialog[open]')}
 function editLabel(t){
   renaming=t;
@@ -416,62 +452,95 @@ $('renameForm').onsubmit=e=>{
   $('naming').close();drawTabs();revealTab();
 };
 $('naming').onclose=()=>{renaming=null;if(active?.raw)ConsolePane.focus()};
-function dropClear(){
-  draggedTab=null;
-  document.querySelectorAll('.dropTab').forEach(n=>n.classList.remove('dropTab'));
+// Keep keyboard navigation, the switcher and the visual strip in one order.
+function addGroupedTab(list,tab){
+  const last=list.findLastIndex(t=>t.server===tab.server);
+  list.splice(last<0?list.length:last+1,0,tab);
+}
+function moveGroup(list,server,destination){
+  const start=list.findIndex(t=>t.server===server),to=list.findIndex(t=>t.server===destination);
+  if(start<0||to<0||start===to)return;
+  const end=list.findLastIndex(t=>t.server===server)+1;
+  const after=list.findLastIndex(t=>t.server===destination)+1;
+  const block=list.splice(start,end-start);
+  list.splice(start<to?after-block.length:to,0,...block);
+}
+// One color per saved server, the same in every list and in every window.
+function groupHue(server){
+  const place=Object.values(servers).indexOf(server);
+  return [163,217,271,31,342,192,83,9][place]??place*137.508%360;
+}
+function tint(node,server){node.style.setProperty('--hue',groupHue(server));return node}
+function tabGroup(server,count){
+  const collapsed=!!server.tabsFolded;
+  const group=el('div','tabGroup'+(collapsed?' folded':''));
+  group.setAttribute('role','group');group.setAttribute('aria-label',server.name);
+  tint(group,server).server=server;
+  group.style.setProperty('--members',count);
+  const toggle=el('button','groupTag');
+  toggle.append(el('span','',server.name),el('small','',count),icon('caret'));
+  toggle.title=server.name+tr(' · 点击收起或展开，拖动可整组移动',' · Click to collapse or expand, drag to move the group');
+  toggle.setAttribute('aria-expanded',String(!collapsed));
+  toggle.onclick=()=>{
+    server.tabsFolded=group.classList.toggle('folded');
+    toggle.setAttribute('aria-expanded',String(!server.tabsFolded));
+    if(!server.tabsFolded&&active?.server===server)revealTab();
+    if(active?.raw)ConsolePane.focus();
+  };
+  toggle.onpointerdown=e=>AppWindow.press(e,server);
+  toggle.oncontextmenu=e=>AppWindow.groupMenu(e,server,toggle);
+  group.append(toggle);return group;
 }
 function drawTabs(){
   Tasks.reconcile();
   const frag=document.createDocumentFragment();
+  const counts=new Map();
+  for(const tab of tabs)counts.set(tab.server,(counts.get(tab.server)||0)+1);
+  let group,server;
   for(const tab of tabs){
+    if(server!==tab.server){
+      server=tab.server;
+      group=tabGroup(server,counts.get(server));frag.append(group);
+    }
     const p=tab.pane;
     const wrap=el('div','tab'+(active===tab?' selected':'')+(!tab.server.online||tab.missing?' inactive':''));
     wrap.classList.toggle('hasDraft',tab!==active&&!!tab.draft.trim());
     const b=el('button','openTab');b.setAttribute('role','tab');b.setAttribute('aria-selected',String(tab===active));
     wrap.tabRef=tab;wrap.baseTitle=tab.server.name+' · '+p.session+' · '+p.window+'.'+p.index+' · '+program(p);
-    b.append(el('span','clusterLabel '+tab.server.tone,tab.server.name),mark(p),el('span','tabName',tab.label||p.session),el('span','tabIndex',p.window+'.'+p.index));
+    b.setAttribute('aria-label',wrap.baseTitle);
+    b.append(mark(p),el('span','tabName',tab.label||p.session),el('span','tabIndex',p.window+'.'+p.index));
     b.onclick=e=>{
       const prior=lastClick;lastClick={tab,time:performance.now()};
       if(e.detail&&prior?.tab===tab&&lastClick.time-prior.time<460){
         lastClick=null;editLabel(tab);
       }else selectTab(tab);
     };
-    b.draggable=true;
-    b.ondragstart=e=>{
-      draggedTab=tab;lastClick=null;
-      e.dataTransfer.setData('application/x-tmuxlens-tab','move');e.dataTransfer.effectAllowed='move';
-    };
-    b.ondragend=dropClear;
-    wrap.ondragover=e=>{
-      if(!draggedTab||draggedTab===tab)return;
-      e.preventDefault();e.stopPropagation();e.dataTransfer.dropEffect='move';wrap.classList.add('dropTab');
-    };
-    wrap.ondragleave=e=>{if(!wrap.contains(e.relatedTarget))wrap.classList.remove('dropTab')};
-    wrap.ondrop=e=>{
-      if(!draggedTab)return;
-      e.preventDefault();e.stopPropagation();
-      const from=tabs.indexOf(draggedTab),to=tabs.indexOf(tab);
-      if(from>=0&&to>=0&&from!==to)tabs.splice(to,0,tabs.splice(from,1)[0]);
-      dropClear();drawTabs();revealTab();
-    };
+    b.onpointerdown=e=>AppWindow.press(e,tab.server,tab);
+    wrap.oncontextmenu=e=>AppWindow.tabMenu(e,tab);
     const x=action('x',tr('关闭标签，保留远端窗口','Close tab and keep the remote window'),()=>closeTab(tab));
     wrap.append(b,x);
     wrap.onauxclick=e=>{if(e.button===1)closeTab(tab)};
-    frag.append(wrap);
+    group.append(wrap);
   }
   $('tabs').replaceChildren(frag);
   $('tabMenu').hidden=tabs.length<2;
   $('tabCount').textContent=tr(tabs.length+' 个标签',tabs.length+(tabs.length===1?' tab':' tabs'));
-  Tasks.paint();
+  Tasks.paint();AppWindow.mark();
 }
 function revealTab(){
-  $('tabs').querySelector('.selected')?.scrollIntoView({inline:'nearest',block:'nearest'});
+  const tab=$('tabs').querySelector('.selected');
+  if(tab){
+    const group=tab.parentNode;
+    tab.style.scrollMarginInlineStart=group.firstChild.offsetWidth+'px';
+    (group.classList.contains('folded')?group:tab).scrollIntoView({inline:'nearest',block:'nearest'});
+  }
   $('sessions').querySelector('.pane.on')?.scrollIntoView({block:'nearest'});
 }
 $('tabs').addEventListener('wheel',e=>{
   if(Math.abs(e.deltaY)>Math.abs(e.deltaX)){$('tabs').scrollLeft+=e.deltaY;e.preventDefault()}
 },{passive:false});
 function selectTab(tab){
+  if(tab.server.tabsFolded){tab.server.tabsFolded=false;drawTabs();if(tab===active)revealTab()}
   tab.unread=false;Tasks.paint();
   if(tab===active&&tab.server.online&&!tab.missing){
     if(tab.raw)ConsolePane.focus();else $('draft').focus({preventScroll:true});
@@ -482,9 +551,10 @@ function openTab(server,p,background=false){
   if(!background)Recent.touch(server,p);
   let tab=tabs.find(t=>t.server===server&&t.pane.token===p.token);
   if(!tab){
-    tab={server,pane:p,raw:!p.agent,manual:false,missing:false,draft:'',scroll:null,content:null,lines:320,
+    tab={server,pane:p,preferTerminal:false,visit:false,get raw(){return !this.pane.agent||this.preferTerminal||this.visit},
+      missing:false,draft:'',scroll:null,content:null,lines:320,
       rev:0,loading:false,tag:'',verified:'',writing:false,stalled:0,files:false,dir:p.path,follow:true,uploaded:[]};
-    tabs.push(tab);
+    addGroupedTab(tabs,tab);
   }else{tab.pane=p;tab.missing=false}
   if(background){drawTabs();drawList()}
   else if(tab===active&&tab.server===current&&tab.server.online&&
@@ -493,15 +563,23 @@ function openTab(server,p,background=false){
   return tab;
 }
 function closeTab(t){
-  const index=tabs.indexOf(t);if(index<0)return;
+  if(!tabs.includes(t))return;
   if(t.writing||transfer?.tab===t){notify(tr('请等待发送完成，或先取消传输。','Wait for sending to finish or cancel the transfer first.'));return}
+  if(Handoff.pending(t)&&!confirm(tr('这个标签里的交接还没有发送，确定关闭吗？','The handoff in this tab has not been sent. Close it anyway?')))return;
   if((t===active?$('draft').value:t.draft).trim()&&!confirm(tr('此标签还有未发送的草稿，确定关闭吗？','This tab has an unsent draft. Close it anyway?')))return;
-  tabs.splice(index,1);
-  if(t.server.lastTab===t)t.server.lastTab=tabs.filter(x=>x.server===t.server).at(-1)||null;
-  if(t.server.recentTab===t)t.server.recentTab=null;
-  if(t===active){
-    const next=tabs[Math.min(index,tabs.length-1)]||null;
-    activate(next,next?.server||t.server);
+  dropTabs([t]);
+}
+// Take tabs of one server off the bar, after closing them or moving them to another window.
+function dropTabs(gone){
+  const index=tabs.indexOf(gone[0]),{server}=gone[0];
+  for(const t of gone)tabs.splice(tabs.indexOf(t),1);
+  if(gone.includes(server.lastTab))server.lastTab=tabs.filter(t=>t.server===server).at(-1)||null;
+  if(gone.includes(server.recentTab))server.recentTab=null;
+  if(gone.includes(active)){
+    // Stay with the same server while it has other tabs.
+    const near=[tabs[index],tabs[index-1]].filter(Boolean);
+    const next=near.find(t=>t.server===server)||near[0]||null;
+    activate(next,next?.server||server);
   }else{drawTabs();drawList();Cluster.paint()}
 }
 function saveTab(){
@@ -509,9 +587,10 @@ function saveTab(){
   if(!active)return;
   active.draft=$('draft').value;
   if(!active.raw&&!$('stage').hidden){
-    const sc=$('transcript');active.scroll=pinned()?null:sc.scrollTop;
+    active.scroll=pinned()?null:$('transcript').scrollTop;
     active.content=document.createDocumentFragment();
     active.content.append(...Array.from($('output').childNodes));
+    Conversation.leave(active);
   }
   active.rev++;active.loading=active.fetchingHistory=false;
 }
@@ -520,9 +599,11 @@ function activate(tab,server=tab?.server){
   if($('resourceDetail').open)$('resourceDetail').close();
   FilePreview.close();
   saveTab();ConsolePane.stop();listingRevision++;
+  // Only the tabs of the server in use are spread out. The other groups wait as one label each.
+  if(server!==current)for(const s of Object.values(servers))s.tabsFolded=s!==server;
   current=server;active=tab;
-  if($('hosts').classList.contains('many'))requestAnimationFrame(()=>$('hosts').querySelector('.on')?.scrollIntoView({block:'nearest',inline:'nearest'}));
-  if(tab){tab.unread=false;server.recentTab=tab}
+  requestAnimationFrame(()=>$('hosts').querySelector('.on')?.scrollIntoView({block:'nearest'}));
+  if(tab){server.tabsFolded=false;tab.unread=false;server.recentTab=tab}
   server.lastTab=tab;
   $('output').replaceChildren();$('files').hidden=true;$('showFiles').classList.remove('on');
   $('draft').value=tab?.draft||'';$('latest').hidden=true;
@@ -539,44 +620,90 @@ function activate(tab,server=tab?.server){
 function drawView(){
   const t=active;if(!t||!t.server.online||t.missing)return;
   paintMenu(t);
-  $('modes').hidden=false;
+  $('modes').hidden=!t.pane.agent;
   $('findToggle').hidden=t.raw;
-  $('read').classList.toggle('on',!t.raw);$('raw').classList.toggle('on',t.raw);
+  $('chat').classList.toggle('on',!t.raw);$('raw').classList.toggle('on',t.raw);
   $('stage').hidden=t.raw;$('terminalPanel').hidden=!t.raw;
-  historyButton(t);
+  showActivity(t.activity);
   $('insertFile').hidden=!t.uploaded.length;
   if(t.raw)ConsolePane.start(t);
   else{
     if(t.content){$('output').replaceChildren(t.content);t.content=null}
     if(!$('output').hasChildNodes()){t.tag='';$('output').append(el('div','placeholder',tr('正在读取窗格…','Loading pane…')))}
     grow();inputState();
+    Conversation.enter(t);
     const area=$('transcript');
-    area.scrollTop=t.scroll??area.scrollHeight;
-    if(!typingInUI())$('draft').focus({preventScroll:true});
+    area.scrollTop=t.scroll??area.scrollHeight;$('latest').hidden=pinned();
+    if(!typingInUI())(Handoff.front()||$('draft')).focus({preventScroll:true});
     poll(t);
   }
 }
 function typingInUI(){return modalOpen()||['filter','directory','findText'].includes(document.activeElement.id)}
-function setMode(raw){
-  if(!active||active.raw===raw)return;
-  saveTab();ConsolePane.stop();active.raw=raw;active.manual=true;active.verified='';
+// A visit is a stay in the terminal for one menu. It ends by itself.
+function setMode(raw,visit=false){
+  const t=active;
+  if(!t?.pane.agent)return;
+  if(t.raw===raw){
+    // Clicking Terminal during a visit means staying there.
+    if(t.visit&&!visit){t.visit=false;t.preferTerminal=true;ConsolePane.label()}
+    return;
+  }
+  saveTab();ConsolePane.stop();
+  t.visit=raw&&visit;t.preferTerminal=raw&&!visit;t.aside=false;
+  t.verified=t.tag='';t.wantHistory=false;t.command=t.menu=null;
   drawView();
 }
-$('read').onclick=()=>setMode(false);$('raw').onclick=()=>setMode(true);
+// A slash command that opened a menu is finished in the terminal. Leave the
+// agent's own questions and approvals to the popup.
+function followCommand(t,text,frame,cursor){
+  const wait=t.command,choice=frame.menu?.choice;
+  if(Date.now()>wait.until||choice?.approval||choice?.tabs||choice?.progress){t.command=null;return false}
+  // Sending /diff once more closes its panel, so only a new one is worth a trip.
+  const aside=wait.panel&&Reader.sidePanel(text);
+  if(!aside&&Reader.atPrompt(text,t.pane.agent,cursor)){
+    wait.away=0;
+    if(frame.activity&&!wait.busy)t.command=null;
+    return false;
+  }
+  // A single odd frame can be a screen that is still being drawn.
+  if(!aside&&!frame.menu&&!wait.away++)return true;
+  setMode(true,true);t.aside=aside;
+  return true;
+}
+let visitTimer=0;
+function followVisit(t,text,cursor){
+  clearTimeout(visitTimer);
+  if(!t.visit||!t.pane.agent||!Reader.atPrompt(text,t.pane.agent,cursor)||t.aside&&Reader.sidePanel(text))return;
+  visitTimer=setTimeout(()=>{
+    if(t!==active||!t.visit)return;
+    setMode(false);
+    // A slow server can bring the next step of the same command a moment later.
+    t.command={until:Date.now()+10000,busy:!!t.activity,away:0};
+  },400);
+}
+$('chat').onclick=()=>setMode(false);
+$('raw').onclick=()=>setMode(true);
 function syncPanes(s,panes){
   s.panes=panes;
   for(const t of tabs.filter(t=>t.server===s)){
     const p=panes.find(p=>p.token===t.pane.token&&p.sid===t.pane.sid)||panes.find(p=>p.token===t.pane.token);
     const wasMissing=t.missing;
     t.missing=!p;
-    if(!p){if(t===active)ConsolePane.stop();continue}
-    if(t.pane.cmd!==p.cmd){t.verified='';t.menu=t.commandEdit=null;t.tag=''}
-    const wasAgent=!!t.pane.agent;t.pane=p;
-    if(!t.manual&&wasAgent!==!!p.agent){
-      if(t===active)saveTab();
-      t.raw=!p.agent;t.tag='';t.content=null;
-      if(t===active){ConsolePane.stop();$('output').replaceChildren();drawView()}
-    }else if(wasMissing&&t===active)drawView();
+    if(!p){
+      if(t===active){if(!wasMissing)saveTab();ConsolePane.stop()}
+      continue;
+    }
+    const changed=t.pane.agent!==p.agent;
+    if(t.pane.cmd!==p.cmd||changed)resetInput(t);
+    // An explicit Terminal preference survives agents starting and exiting.
+    const redraw=changed&&!t.preferTerminal;
+    if(redraw&&t===active){saveTab();ConsolePane.stop()}
+    if(changed)resetLive(t);
+    t.pane=p;
+    if(t===active){
+      if(wasMissing||redraw&&$('blank').hidden)drawView();
+      else if(changed)$('modes').hidden=!p.agent;
+    }
   }
 }
 async function refresh(s,quiet=false){
@@ -651,82 +778,123 @@ document.addEventListener('keydown',e=>{
 function updateTitle(){
   const p=active?.pane;
   if(active?.follow&&p.path&&p.path!==active.dir&&!$('files').hidden&&current.online)listDir(p.path,true);
-  $('paneTitle').textContent=p?p.session+'  /  '+p.window+'.'+p.index+'   ·   '+program(p):current.name;
-  $('path').textContent=p?short(p.path):'';$('path').title=p?.path||'';
-  $('kind').textContent=p?program(p):'';
+  const title=p?windowTitle(p):current.name,kind=p?program(p):'';
+  setText($('paneTitle'),title);
+  $('paneTitle').title=kind&&title!==kind?title+' · '+kind:title;
+  setText($('path'),p?short(p.path):'');$('path').title=p?.path||'';
+  setText($('kind'),kind);
   const dest=targetDir();
-  $('destination').textContent=dest?tr('上传到 ','Upload to ')+short(dest):tr('请选择有效的上传目录','Choose an upload folder');$('destination').title=dest;
-  $('hint').textContent=p?.agent?(active.menu||active.commandEdit?tr('↑ ↓ 选择 · Enter 确认 · Tab 补全 · Esc 取消','↑ ↓ Navigate · Enter to confirm · Tab to complete · Esc to cancel'):tr('/ 查看命令 · Enter 发送 · Shift + Enter 换行 · 拖入文件或粘贴截图','/ Commands · Enter to send · Shift+Enter for a new line · Drop files or paste screenshots')):keyLabel(tr('Ctrl + Enter 发送 · Enter 换行 · 切换到终端可直接输入','Ctrl+Enter to send · Enter for a new line · Use Terminal for direct input'));
+  setText($('destination'),dest?tr('上传到 ','Upload to ')+short(dest):tr('请选择有效的上传目录','Choose an upload folder'));
+  $('destination').title=dest;
+  if(!p?.agent)return;
+  const hint=CommandMenu.isOpen(active)?tr('↑ ↓ 选择 · 点击或 Tab 补全 · Enter 执行 · Esc 取消','↑ ↓ Navigate · Click or Tab to complete · Enter to run · Esc to cancel'):
+    active.menu&&!active.commandEdit?tr('↑ ↓ 选择 · Enter 确认 · Esc 取消','↑ ↓ Navigate · Enter to confirm · Esc to cancel'):
+    tr('/ 查看命令 · Enter 发送 · Shift + Enter 换行 · 拖入文件或粘贴截图','/ Commands · Enter to send · Shift+Enter for a new line · Drop files or paste screenshots');
+  setText($('hint'),hint);
 }
+function resetInput(t){
+  clearTimeout(t.commandEdit?.timer);clearTimeout(t.menuTimer);
+  t.menu=t.commandEdit=null;t.verified=t.tag=t.modelLabel=t.remoteDraft='';t.known=t.picked=null;
+  t.openingModel=t.expectModel=0;t.command=null;
+}
+function canWrite(t){
+  return t&&t===active&&!t.raw&&t.server.online&&!t.missing&&!t.pane.mode&&t.verified===t.pane.cmd&&!t.writing;
+}
+function beginWrite(t){
+  t.writing=true;t.menuRevision=(t.menuRevision||0)+1;inputState();
+}
+const keyButtons=document.querySelectorAll('[data-key]');
 function inputState(){
   const t=active;if(!t)return;
-  const ready=t.server.online&&!t.missing&&t.verified===t.pane.cmd&&!t.pane.mode;
-  $('send').disabled=$('pasteOnly').disabled=!ready||t.writing||transfer?.tab===t;
-  for(const key of document.querySelectorAll('[data-key]'))key.disabled=!ready||t.writing;
-  $('menuCancel').disabled=$('menuConfirm').disabled=!ready||t.writing;
-  $('live').textContent=!t.server.online?tr('离线','Offline'):t.stalled?tr('同步失败','Sync failed'):t.pane.mode?tr('复制模式','Copy mode'):!ready?tr('同步中…','Syncing…'):t.writing?tr('正在发送…','Sending…'):tr('已同步','Synced');
+  const ready=canWrite(t);
+  $('send').disabled=$('pasteOnly').disabled=!ready||transfer?.tab===t||!!t.menu?.choice||!!t.openingModel;
+  AgentChoices.lock();
+  for(const key of keyButtons)key.disabled=!ready;
+  $('menuCancel').disabled=$('menuConfirm').disabled=!ready;
+  setText($('live'),!t.server.online?tr('离线','Offline'):t.stalled?tr('同步失败','Sync failed'):
+    t.pane.mode?tr('复制模式','Copy mode'):t.writing?tr('正在发送…','Sending…'):
+    ready?tr('已同步','Synced'):tr('同步中…','Syncing…'));
 }
 function pinned(){
   const area=$('transcript');return area.scrollHeight-area.scrollTop-area.clientHeight<65;
 }
-$('transcript').onscroll=()=>$('latest').hidden=pinned();
-$('latest').onclick=()=>{$('transcript').scrollTop=$('transcript').scrollHeight};
-function historyButton(t){
-  const b=$('earlier');
-  const busy=t.wantHistory||t.fetchingHistory;
-  const capped=t.clipped||t.lines>=16000&&(t.available==null||t.available>t.lines);
-  const done=t.available!=null&&t.available<=t.lines;
-  b.hidden=t.available==null&&!t.tag&&!busy;
-  b.disabled=!!busy||capped||done;
-  b.textContent=busy?tr('加载中…','Loading…'):capped?tr('已达阅读视图上限','Reading limit reached'):
-    done?tr('已到 tmux 保留的最早记录','Start of tmux history'):tr('加载更多历史','Load earlier messages');
-}
-$('earlier').onclick=()=>{
-  const t=active;if(!t||t.raw||t.wantHistory||t.fetchingHistory)return;
-  t.wantHistory=true;historyButton(t);poll(t);
+$('transcript').onscroll=()=>{
+  const end=pinned();
+  $('latest').hidden=end;
+  if(!active||active.raw||$('stage').hidden)return;
+  Conversation.scrolled(active,end);
 };
+// Short turns may fit entirely in the viewport and produce no scroll event.
+$('transcript').addEventListener('wheel',event=>{
+  if(event.deltaY<0&&$('transcript').scrollTop===0&&!event.ctrlKey&&$('findBar').hidden&&
+      !event.target.closest('#pastThreads,.tableWrap,.toolBody,pre')&&!selectedOutput())Conversation.older(active);
+},{passive:true});
+$('latest').onclick=()=>{
+  $('transcript').scrollTop=$('transcript').scrollHeight;
+  if(active?.paused)poll(active);
+};
+function resetLive(t){
+  Conversation.leave(t);t.chat=null;t.visit=false;
+  t.openingModel=t.expectModel=0;
+  t.tag='';t.lines=320;t.available=null;t.clipped=t.wantHistory=false;
+  t.activity='';t.menu=t.content=null;t.scroll=null;t.paused=false;
+}
+$('earlier').onclick=()=>Conversation.older(active);
+$('matchChat').onclick=()=>Conversation.match(active);
+function showActivity(label){
+  const activity=$('agentActivity');
+  activity.hidden=!label;
+  setText(activity,label||'');
+}
 function selectedOutput(){const sel=window.getSelection();return !sel.isCollapsed&&$('output').contains(sel.anchorNode)}
+function renderLive(t,snap,history){
+  const frame=Reader.frame(snap.text,t.pane,!!t.commandEdit,t.expectModel>Date.now(),snap.cursor);
+  if(t.command&&!t.commandEdit&&followCommand(t,snap.text,frame,snap.cursor))return;
+  t.menu=frame.menu;t.activity=frame.activity;t.panel=Reader.sidePanel(snap.text);
+  if(!t.menu&&!t.commandEdit){
+    Conversation.screenModel(t,frame);
+    t.modelLabel=frame.model||Reader.modelLabel(t.known);t.remoteDraft=frame.draft;
+  }
+  if(t.menu&&!t.commandEdit)t.openingModel=0;
+  if(t.commandEdit&&t.menu){
+    const remote=t.commandEdit.remote;
+    for(const line of t.menu.rows)if(remote.size<100)remote.add(line);
+  }
+  showActivity(t.activity);paintMenu(t);
+  Conversation.receive(t,frame,history);
+}
 async function poll(t){
-  if(!t||t!==active||t.missing||t.raw||!t.server.online||t.loading||t.writing||document.hidden||(!t.wantHistory&&selectedOutput()))return;
-  const rev=t.rev,history=!!t.wantHistory;
+  if(!t||t!==active||t.missing||t.raw||!t.server.online||t.loading||t.writing||document.hidden||(!t.wantHistory&&!t.openingModel&&selectedOutput()))return;
+  const rev=t.rev,history=!!t.wantHistory,revision=t.menuRevision;
   t.wantHistory=false;t.fetchingHistory=history;t.loading=true;
   const lines=history?Math.min(t.lines+500,16000):t.lines;
+  const resume=t.paused&&pinned()&&$('findBar').hidden;
   try{
-    const snap=await rpc(t.server,'snapshot',{...identity(t.pane),raw:false,lines,tag:t.tag});
+    const snap=await rpc(t.server,'snapshot',{...identity(t.pane),lines,tag:resume?'':t.tag});
     if(t!==active||rev!==t.rev)return;
+    if(t.writing||revision!==t.menuRevision){if(history)t.wantHistory=true;return}
+    const fresh='text' in snap;
+    const stateChanged=t.verified!==snap.command||t.pane.mode!==snap.mode||t.pane.path!==snap.path;
+    const historyChanged=t.available!==snap.history||t.clipped!==snap.clipped;
     t.stalled=0;
     t.available=snap.history;t.clipped=snap.clipped;
     if(history){
-      const added=Math.max(0,Math.min(lines,snap.history??lines)-t.lines);
       t.lines=lines;
-      if(!added||!('text' in snap)){
-        t.available=Math.min(t.available??lines,lines);
-        notify(tr('tmux 没有保留更早的内容。','No earlier content was retained by tmux.'));
-      }else notify(tr('历史已加载，向上滚动查看。','Earlier messages loaded. Scroll up to read them.'),1800);
+      if(!fresh)notify(tr('这段回滚没有新内容。','No additional terminal output here.'));
     }
     if(t.pane.cmd!==snap.command){
-      t.verified='';t.pane.cmd=snap.command;t.menu=t.commandEdit=null;refresh(t.server,true);
-    }else t.verified=snap.command;
-    t.pane.path=snap.path;t.pane.mode=snap.mode;
-    updateTitle();inputState();
-    if('text' in snap&&(history||!selectedOutput())){
-      const area=$('transcript'),stick=!t.tag||pinned(),offset=area.scrollHeight-area.scrollTop;
-      const was=area.scrollTop;
-      if(t.completing){
-        const completed=Reader.commandLine(snap.text);
-        if(completed&&t.commandEdit&&t.draft===t.completing){
-          t.commandEdit.sent=t.commandEdit.next=completed.trimEnd();
-          $('draft').value=t.draft=completed;grow();
-        }
-        t.completing=null;
-      }
-      t.menu=t.pane.agent?Reader.interaction(snap.text,!!t.commandEdit):null;
-      paintMenu(t);
-      Reader.draw(t.menu?.body??snap.text,t.pane);t.tag=snap.tag;
-      ChatFind.refresh();
-      area.scrollTop=history?Math.max(0,area.scrollHeight-offset):stick&&$('findBar').hidden?area.scrollHeight:was;
-      $('latest').hidden=pinned();
+      resetInput(t);
+      refresh(t.server,true);inputState();return;
     }
+    t.verified=snap.command;
+    t.pane.path=snap.path;t.pane.mode=snap.mode;
+    if(fresh&&(history||t.openingModel||!selectedOutput())){
+      renderLive(t,snap,history);t.tag=t.command?.away?'':snap.tag;
+      if(t.raw)return;
+    }
+    if(historyChanged&&!history)Conversation.controls(t);
+    Conversation.sync(t,fresh);
+    if(fresh||stateChanged){updateTitle();inputState()}
   }catch(e){
     if(t===active&&t.rev===rev&&t.server.online){
       t.verified='';$('live').title=errorMessage(e);
@@ -736,7 +904,8 @@ async function poll(t){
   }finally{
     if(t.rev===rev){
       t.loading=t.fetchingHistory=false;
-      if(t===active){historyButton(t);if(t.wantHistory)poll(t)}
+      if(t===active&&history)Conversation.controls(t);
+      if(t===active&&t.wantHistory)poll(t);
     }
   }
 }
@@ -746,55 +915,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden)poll(activ
 function grow(){
   const draft=$('draft');draft.style.height='auto';draft.style.height=(draft.scrollHeight+2)+'px';
 }
-function paintMenu(t){
-  const menu=t.menu;
-  $('agentMenu').hidden=!menu;
-  if(!menu)return;
-  $('menuLabel').textContent=program(t.pane)+(t.commandEdit?tr(' · 命令',' · Commands'):tr(' · 请选择',' · Choose an option'));
-  $('menuConfirm').textContent=tr('确认 ↵','Confirm ↵');
-  const rows=$('menuRows');
-  rows.replaceChildren(...menu.rows.map((line,i)=>el('div',i===menu.selected?'selected':'',line)));
-  const selected=rows.children[menu.selected];
-  rows.scrollTop=selected?selected.offsetTop-(rows.clientHeight-selected.offsetHeight)/2:0;
-}
-// Only a typed leading slash opens the live picker. The agent supplies its own
-// commands, including plugins. Pasted paths and message arguments stay local.
-function mirrorCommand(t,prefix){
-  const edit=t.commandEdit;
-  if(edit.next===prefix)return edit.pending;
-  edit.next=prefix;
-  edit.pending=edit.pending.then(async()=>{
-    if(edit!==t.commandEdit||edit.epoch!==t.server.epoch||edit.cmd!==t.pane.cmd)return;
-    if(edit.sent!==edit.next){
-      const after=edit.next;
-      await rpc(t.server,'command',{...identity(t.pane),before:edit.sent,after});
-      edit.sent=after;
-    }
-    if(!edit.next&&!edit.sent&&edit===t.commandEdit){t.commandEdit=t.menu=null;t.tag=''}
-    if(t===active&&!t.raw){paintMenu(t);updateTitle();setTimeout(()=>poll(t),55)}
-  }).catch(error=>{
-    edit.failed=true;
-    if(t.commandEdit!==edit)return;
-    t.commandEdit=t.menu=null;t.tag='';t.verified='';
-    if(t===active){paintMenu(t);inputState()}
-    notify(errorMessage(error),5000);
-  });
-  return edit.pending;
-}
-$('draft').oninput=e=>{
-  grow();
-  const t=active;if(!t)return;
-  const value=t.draft=$('draft').value;
-  if(!t.pane.agent||t.writing||t.raw||t.missing||!t.server.online||t.pane.mode||t.verified!==t.pane.cmd)return;
-  if(!t.commandEdit&&!t.menu&&value==='/'&&e.inputType==='insertText'){
-    t.commandEdit={next:'',sent:'',cmd:t.pane.cmd,epoch:t.server.epoch,pending:Promise.resolve()};
-    updateTitle();
-  }
-  if(t.commandEdit)mirrorCommand(t,value.match(/^\/[\w.:-]{0,100}/)?.[0]||'');
-};
-$('menuCancel').onclick=()=>dispatch('Escape');
-$('menuConfirm').onclick=()=>active?.commandEdit?dispatch(null,true):dispatch('Enter');
-async function dispatch(key=null,submit=false){
+async function dispatch(key=null,submit=false,direct=''){
   const t=active;
   if(!t||t.raw||t.missing||!t.server.online)return;
   if(t.writing){
@@ -805,44 +926,83 @@ async function dispatch(key=null,submit=false){
     notify(t.pane.mode?tr('请先在原终端退出 tmux 复制模式。','Exit tmux copy mode in the original terminal first.'):tr('正在确认窗格状态，草稿已保留。','Checking the pane. Your draft is safe.'));
     poll(t);return;
   }
+  if(t.menu?.choice&&!t.commandEdit&&key!=='C-c'){
+    if(key)return AgentChoices.handle(key);
+    if(submit&&!$('draft').value)return AgentChoices.handle('Enter');
+    return;
+  }
+  if(t.openingModel&&key!=='Escape'&&key!=='C-c')return;
   if(transfer?.tab===t&&!key){notify(tr('文件传输中，请等路径插入后再发送。','Wait for the upload to finish and the path to appear before sending.'));return}
-  const text=$('draft').value;
+  const edit=t.commandEdit;
+  if(edit){
+    if(key==='Enter'){key=null;submit=true}
+    if(CommandMenu.navigate(t,key,submit))return;
+  }
+  const text=direct||$('draft').value;
   if(!key&&!text.trim()){
     if(!submit||!t.menu)return;
     key='Enter';
   }
   if(key==='C-c'&&!confirm(tr('向 ','Send Ctrl+C to ')+t.pane.session+tr(' 发送 Ctrl+C？这可能中断正在运行的程序。','? This may interrupt a running program.')))return;
-  if(!key&&!t.pane.agent&&text.includes('\n')&&!confirm(tr('即将向 ','Paste multiple lines into ')+t.pane.cmd+tr(' 粘贴多行文本，部分终端会立即执行其中的命令。继续吗？','? The terminal may execute commands immediately.')))return;
-  const edit=t.commandEdit;
+  const opening=!key&&submit&&/^\/(?:model|effort)$/.test(text);
+  if(!key&&!edit&&t.remoteDraft&&text.startsWith('/')){
+    notify(tr('远端输入框里还有没发送的文字，命令会接在它后面。请先切换到「终端」处理。','The remote composer already holds text. Open Terminal and send or clear it first.'),5000);
+    return;
+  }
+  // Enter belongs to the open menu, so new text never answers it by accident.
+  if(!key&&!edit&&t.menu){
+    if(text.startsWith('/')){
+      notify(tr('远端还开着一个菜单，请先选好或取消，再发送命令。','A remote menu is still open. Choose or cancel first, then send the command.'),5000);
+      return;
+    }
+    if(submit){
+      submit=false;
+      notify(tr('文字已填入远端菜单，还没有回车。核对后请点「确认」。','The text is in the remote menu. Check it, then press Confirm.'),5000);
+    }
+  }
   t.navigating=!!(t.menu||edit)&&['Up','Down','Left','Right'].includes(key);
   t.nextKeys??=[];
-  t.writing=true;inputState();
+  beginWrite(t);
   try{
     if(edit){
       if(key==='Escape'){
-        await mirrorCommand(t,'');
+        await CommandMenu.sync(t,'');
         if(!edit.failed&&t.draft===text){
           t.draft='';
           if(t===active){$('draft').value='';grow();$('draft').focus()}
         }
         return;
       }
-      await edit.pending;
+      await CommandMenu.sync(t,text);
       if(t.commandEdit!==edit||edit.cmd!==t.pane.cmd)return;
     }
-    const remaining=edit&&text.startsWith(edit.sent)?text.slice(edit.sent.length):text;
+    if(opening&&!edit){
+      const rev=t.rev,epoch=t.server.epoch,cmd=t.pane.cmd;
+      await rpc(t.server,'command',{...identity(t.pane),before:'',after:text});
+      if(t!==active||t.rev!==rev||t.server.epoch!==epoch||t.pane.cmd!==cmd)return;
+    }
+    const remaining=opening?'':edit&&text.startsWith(edit.sent)?text.slice(edit.sent.length):text;
     if(key||(!remaining&&submit))await rpc(t.server,'key',{...identity(t.pane),key:key||'Enter'});
     else if(remaining)await rpc(t.server,'send',{...identity(t.pane),text:remaining,submit});
     Recent.touch(t.server,t.pane);
-    if(edit&&key==='Tab'){t.completing=text;t.tag=''}
     const done=!key||['Enter','Escape','C-c'].includes(key);
-    if(done){t.menu=t.commandEdit=null;t.tag=''}
-    if((!key||edit&&done)&&t.draft===text){
+    if(done){
+      t.menu=t.commandEdit=null;t.tag='';
+      t.openingModel=t.expectModel=opening?Date.now()+5000:0;
+      t.command=!key&&submit&&!opening&&CommandMenu.prefix(text)?{until:Date.now()+4000,busy:!!t.activity,away:0,panel:/^\/diff\s*$/.test(text)&&!t.panel}:null;
+      if(submit&&/^\/(?:new|clear)(?:\s|$)/.test(text))resetLive(t);
+      else if(!key&&submit&&!edit&&text.trim()&&!text.trimStart().startsWith('/'))Conversation.sent(t,text);
+    }
+    if(!direct&&(!key||edit&&done)&&t.draft===text){
       t.draft='';
       if(t===active){$('draft').value='';grow()}
       else drawTabs();
     }
-    if(t===active&&!t.raw){$('draft').focus();$('latest').click();setTimeout(()=>poll(t),100)}
+    requestMenu(t);
+    if(t===active&&!t.raw){
+      $('draft').focus();
+      if(!opening)$('latest').click();
+    }
   }catch(e){
     t.verified='';notify(t.server.name+' · '+errorMessage(e)+tr(' 请核对远端内容后再重试。',' Check the remote pane before retrying.'),6200);
   }finally{
@@ -857,23 +1017,23 @@ let composing=false;
 $('draft').oncompositionstart=()=>composing=true;
 $('draft').oncompositionend=()=>composing=false;
 $('draft').onkeydown=e=>{
-  if(composing||e.isComposing||e.keyCode===229)return;
-  if(active?.pane.agent&&(active.commandEdit||active.menu)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
+  if(!active||active.raw||composing||e.isComposing||e.keyCode===229)return;
+  if((active.commandEdit||active.menu)&&!e.altKey&&!e.metaKey&&!e.ctrlKey&&!e.shiftKey){
     const key={ArrowUp:'Up',ArrowDown:'Down',Escape:'Escape',Tab:'Tab',ArrowLeft:'Left',ArrowRight:'Right'}[e.key];
-    if(key&&(!$('draft').value||active.commandEdit&&!['Left','Right'].includes(key))){
+    if(key&&(!$('draft').value||active.commandEdit&&(key==='Escape'||CommandMenu.isOpen(active)&&['Up','Down','Tab'].includes(key)))){
       e.preventDefault();dispatch(key);return;
     }
   }
-  if(e.key==='Enter'&&!e.shiftKey&&(active?.pane.agent||e.ctrlKey||e.metaKey)){
+  if(e.key==='Enter'&&!e.shiftKey){
     e.preventDefault();if(!e.repeat)dispatch(null,true);
   }
 };
 $('send').onclick=()=>dispatch(null,true);$('pasteOnly').onclick=()=>dispatch();
-document.querySelectorAll('[data-key]').forEach(b=>b.onclick=()=>dispatch(b.dataset.key));
+keyButtons.forEach(b=>b.onclick=()=>dispatch(b.dataset.key));
 function createModal(){
   if(!current.online||current.adding||modalOpen()||!current.tmux)return;
   creationServer=current;
-  $('createHost').className='clusterLabel '+current.tone;$('createHost').textContent=current.name;
+  tint($('createHost'),current).textContent=current.name;
   $('sessionName').value='';$('cwd').value=active&&!active.missing?active.pane.path:current.home;
   $('launch').value='bash';$('createError').textContent='';
   $('creation').showModal();$('sessionName').focus();
@@ -1013,7 +1173,7 @@ function progress(label,done,total){
 }
 function beginTransfer(){
   if(transfer){notify(tr('已有文件正在传输。','Another transfer is running.'));return null}
-  if(!current.online){notify(tr('请先连接集群。','Connect to a server first.'));return null}
+  if(!current.online){notify(tr('请先连接服务器。','Connect to a server first.'));return null}
   if(!targetDir()){notify(tr('请先打开有效目录，等文件列表加载完成。','Open a valid folder and wait for the file list to load.'));return null}
   transfer={cancelled:false,server:current,epoch:current.epoch,tab:active};inputState();
   return transfer;
@@ -1085,7 +1245,7 @@ async function download(name,path){
         progress(label,Math.min(length,offset+(i+1)*block),length);
       }
     }
-    ensureActive(job);await local('commit',{key});notify(tr('已保存 ','Saved ')+name);
+    ensureActive(job);await local('commit',{key});notify(tr('已保存 ','Saved ')+name);return true;
   }catch(e){notify(errorMessage(e),5200)}
   finally{
     local('abort',{key}).catch(()=>{});

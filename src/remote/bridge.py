@@ -1,11 +1,13 @@
 """Ephemeral bridge: loaded from the app over the existing SSH connection."""
 import base64
+import gzip
 import hashlib
 import io
 import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -130,22 +132,80 @@ def panes():
 def check(req, writing=False, history=False):
     pid = req['pane']
     if not re.fullmatch(r'%\d+',pid): raise ValueError(tr('窗格标识无效','Invalid pane ID.'))
-    fmt = '#{history_size}\t'+FORMAT if history else FORMAT
+    fmt = '#{history_size}\t#{alternate_on}\t'+FORMAT if history else FORMAT
     line = run('display-message','-p','-t',pid,fmt).rstrip('\n')
-    if history: count,_,line=line.partition('\t')
+    if history:
+        count,_,line=line.partition('\t')
+        alternate,_,line=line.partition('\t')
     current = parse_pane(line)
     if not current or current['token'] != req['token']:
         raise ValueError(tr('原窗格已结束或节点有变化，请刷新列表后重新选择。','The pane closed or the host changed. Refresh the list and select the pane again.'))
-    if history: current['history']=int(count) if count.isdigit() else None
+    if history:
+        current['history']=int(count) if count.isdigit() else None
+        current['alternate']=alternate=='1'
     if writing:
         if current['mode']: raise ValueError(tr('窗格正处于 tmux 复制模式，请先在原终端退出该模式。','This pane is in tmux copy mode. Exit copy mode in the terminal first.'))
         if current['cmd'] != req['command']:
             raise ValueError(tr('窗格中的程序已切换，请核对目标后再发送。','The program in this pane changed. Check the target before sending.'))
     return current
 
-screen_format = '\t'.join('#{' + key + '}' for key in (
+screen_format = '#{pid}:#{pane_id}:#{pane_pid}\t' + '\t'.join('#{' + key + '}' for key in (
     'pane_width','pane_height','cursor_x','cursor_y','cursor_flag','alternate_on',
-    'keypad_cursor_flag','pane_in_mode','pane_current_command','pane_current_path'))
+    'keypad_cursor_flag','pane_in_mode','history_size','mouse_any_flag','mouse_sgr_flag',
+    'pane_current_command','pane_current_path'))
+
+def terminal_info(q,line=None):
+    if line is None:line=run('display-message','-p','-t',q['pane'],screen_format).rstrip('\n')
+    fields=line.split('\t',13)
+    if MACHINE+':'+fields[0]!=q['token']:
+        raise ValueError(tr('原终端已经结束。','The terminal session ended.'))
+    w,h,x,y,visible,alternate,appkeys,mode=map(int,fields[1:9])
+    history=int(fields[9]) if fields[9].isdigit() and not alternate else 0
+    mouse=bool(alternate and fields[10]=='1' and fields[11]=='1')
+    return dict(w=w,h=h,x=x,y=y,visible=visible,alternate=alternate,appkeys=appkeys,
+                mode=mode,mouse=mouse,history=history,cmd=fields[12],path=fields[13])
+
+def terminal_lines(text):
+    # Keep whole rows. In particular never cut through a color escape or count
+    # a clipped first line twice when the preceding page is requested.
+    if text.endswith('\n'):text=text[:-1]
+    if len(text)>700000:
+        edge=text.find('\n',len(text)-700000)
+        text=text[edge+1:] if edge>=0 else text[-700000:]
+    return text.split('\n')
+
+TERMINAL_PAGE_ROWS = 200
+
+def with_rows(pane,fmt,*span):
+    # Ask for the state and the rows in one tmux command. Output that arrives
+    # between two commands would leave the history count behind the rows.
+    line,_,text=run('display-message','-p','-t',pane,fmt,';','capture-pane','-ep',*span,'-t',pane).partition('\n')
+    return line,text
+
+def scrollback(q):
+    # Only read the pane already being mirrored. "before" counts history rows
+    # above the first displayed line, so new output need not shift page edges.
+    observer=observers.get(window(q))
+    if not observer or observer.request['stream']!=q.get('stream'):return {'changed':True}
+    before=q.get('before')
+    if type(before)!=int or before<=0:raise ValueError('Invalid scrollback offset')
+    p=check(observer.request,history=True)
+    history=p['history']
+    count=min(TERMINAL_PAGE_ROWS,before)
+    for attempt in range(6):
+        if p['alternate'] or not history or before>=history:return {'changed':True}
+        distance=history-before
+        # Verify a few shared rows in the client before prepending. tmux can drop
+        # old history, clear it or reflow it when another client resizes the pane.
+        overlap=min(4,distance)
+        size,text=with_rows(p['id'],'#{history_size}','-S',str(-distance-count),'-E',str(-distance+overlap-1))
+        if size==str(history):break
+        # New output moved these rows. Read them again from their new place.
+        history=int(size) if size.isdigit() else 0
+    else:return {'changed':True}
+    lines=terminal_lines(text)
+    if len(lines)<=overlap:return {'changed':True}
+    return dict(lines=lines[:-overlap],anchor=lines[-overlap:],before=before-len(lines)+overlap)
 
 class TerminalView:
     """Observe one pane without attaching a tmux client or changing its size."""
@@ -165,47 +225,66 @@ class TerminalView:
         q=self.request
         last=None
         last_lines=[]
+        last_before=0
         busy=0
+        interactive=False
+        count=TERMINAL_PAGE_ROWS
         try:
             while not self.stopped:
-                info=run('display-message','-p','-t',q['pane'],
-                         '#{pid}:#{pane_id}:#{pane_pid}\t'+screen_format).rstrip('\n').split('\t',10)
-                if MACHINE+':'+info[0]!=q['token']:
-                    raise ValueError(tr('原终端已经结束。','The terminal session ended.'))
-                width,height,x,y,visible,alternate,appkeys,mode=map(int,info[1:9])
-                count = 0 if alternate else 500
-                text=run('capture-pane','-ep','-S','-'+str(count),'-t',q['pane'])
-                if text.endswith('\n'):text=text[:-1]
-                if len(text)>700000:
-                    text=text[-700000:]
+                line,text=with_rows(q['pane'],screen_format,'-S','-'+str(count))
+                info=terminal_info(q,line)
+                wanted = 0 if info['alternate'] else TERMINAL_PAGE_ROWS
+                if wanted!=count:
+                    # A full-screen program started or ended. It has no history of its own.
+                    count=wanted
+                    continue
                 if self.stopped: break
                 if (info,text)!=last:
-                    lines=text.split('\n')
+                    lines=terminal_lines(text)
+                    before=max(0,info['history']-max(0,len(lines)-info['h']))
+                    # Once the live window fills, scrolling one line drops the
+                    # oldest row. Reuse the unchanged suffix across that shift.
+                    drop=min(len(last_lines),max(0,before-last_before))
                     common=0
-                    for before,after in zip(last_lines,lines):
-                        if before!=after: break
+                    for old,new in zip(last_lines[drop:],lines):
+                        if old!=new: break
                         common+=1
-                    emit(dict(id=0,stream=q['stream'],w=width,h=height,x=x,y=y,visible=visible,
-                              alternate=alternate,appkeys=appkeys,mode=mode,cmd=info[9],path=info[10],
-                              keep=common, lines=lines[common:]))
+                    # Keep the packet header first for clients with a prefix fast path.
+                    emit(dict(id=window(q),stream=q['stream'],**info,
+                              before=before,drop=drop,keep=common,lines=lines[common:]))
                     last_lines=lines
+                    last_before=before
                     last=(info,text)
                     busy=5
-                self.wake.wait(.095 if busy else .45)
+                # A wheel event or key can wake us just before the application
+                # redraws. Check again promptly, without raising the idle rate.
+                interactive=self.wake.wait(.035 if interactive else .095 if busy else .45)
                 self.wake.clear()
                 busy=max(0,busy-1)
         except (BrokenPipeError,EOFError):
             return
         except Exception as exc:
-            if not self.stopped: emit(dict(id=0,stream=q['stream'],error=str(exc)[:240]))
+            if not self.stopped: emit(dict(id=window(q),stream=q['stream'],error=str(exc)[:240]))
 
-observer=None
+# Several app windows can share this connection. Each request id ends in the number of
+# the window that sent it. That number alone is the id of anything sent unasked.
+WINDOWS = 64
+observers = {}
+monitors = {}
 
-def stop_view():
-    global observer
-    if observer:
-        observer.stop()
-        observer=None
+def window(q):
+    return q.get('id',0)%WINDOWS
+
+def stop_view(key=0):
+    observer=observers.pop(key,None)
+    if observer: observer.stop()
+
+def leave(key):
+    """A window closed or no longer uses this server, while others still do."""
+    stop_view(key)
+    if key in monitors: monitors.pop(key).stop()
+    for k in [k for k,state in uploads.items() if state['window']==key]: cancel(k)
+    return True
 
 HEX_KEYS = True
 
@@ -222,6 +301,22 @@ def send_bytes(pane, data):
     name = 'tmuxlens-'+uuid.uuid4().hex
     run('load-buffer','-b',name,'-',';','paste-buffer','-d','-r','-b',name,'-t',pane,data=data)
 
+def terminal_wheel(q):
+    # Recheck the receiving program. Never send a stale mouse report to a
+    # shell after the full-screen program has exited or disabled its mouse.
+    observer=observers.get(window(q))
+    if not observer or observer.request['stream']!=q.get('stream'):return False
+    pane=observer.request
+    info=terminal_info(pane)
+    if not info['mouse'] or info['mode'] or info['cmd']!=q.get('command'):return False
+    x,y,up=q.get('x'),q.get('y'),q.get('up')
+    if type(x)!=int or type(y)!=int or type(up)!=bool or not (1<=x<=info['w'] and 1<=y<=info['h']):return False
+    count=q.get('count',1)
+    if type(count)!=int or not 1<=count<=12:return False
+    send_bytes(pane['pane'],(b'\x1b[<%d;%d;%dM'%(64 if up else 65,x,y))*count)
+    observer.wake.set()
+    return True
+
 def terminal_input(q):
     p=check(q)
     if p['mode']: raise ValueError(tr('请先退出 tmux 复制模式。','Exit tmux copy mode first.'))
@@ -230,8 +325,8 @@ def terminal_input(q):
     # Keys are literal UTF-8 bytes, including terminal escape sequences.
     for i in range(0,len(data),4096):
         send_bytes(p['id'],data[i:i+4096])
-    if observer and observer.request['token']==q['token']:
-        observer.wake.set()
+    for observer in list(observers.values()):
+        if observer.request['token']==q['token']: observer.wake.set()
     return True
 
 def new_session(*args):
@@ -240,26 +335,42 @@ def new_session(*args):
     colors=('if-shell','-F','#{==:#{default-terminal},screen}','set -g default-terminal screen-256color',';') if own else ()
     return run(*colors,'new-session','-d','-P','-F','#{pane_id}',*args).strip()
 
-def launch_command(launch):
+def shell_words(words):
+    return ' '.join(shlex.quote(word) for word in words)
+
+def agent_command(launch,*args):
+    program=shutil.which(launch) or shutil.which(launch,path=os.path.join(HOME,'.local','bin'))
+    if program: return [program,*args]
+    return [user_shell(),'-lic',shell_words([launch,*args])] if login_which(launch) else None
+
+def launch_command(launch,first=None):
+    """Start a program in a pane. An agent can get its model, effort and first message right away."""
     if launch=='bash': return SHELL
     if launch not in ('codex','claude'): raise ValueError(tr('无效程序','Invalid program.'))
-    import shlex
-    program=shutil.which(launch) or shutil.which(launch,path=os.path.join(HOME,'.local','bin'))
-    if not program and not login_which(launch):
+    args=[]
+    if first:
+        model,effort=first.get('model') or '',first.get('effort') or ''
+        if not re.fullmatch(r'(?:[A-Za-z0-9][\w.:/\[\]-]{0,99})?',model) or not re.fullmatch(r'[a-z]{0,20}',effort):
+            raise ValueError(tr('无效的模型或推理强度。','Invalid model or reasoning effort.'))
+        if model: args+=['--model',model]
+        # Codex has no flag of its own for the effort.
+        if effort: args+=['--effort',effort] if launch=='claude' else ['-c','model_reasoning_effort="'+effort+'"']
+        args.append(first['text'])
+    startup=agent_command(launch,*args)
+    if not startup:
         raise ValueError(tr('这台服务器上还没有安装 '+launch+'。请先新建 Shell，在里面安装并登录。',launch+' is not installed on this server. Start a shell, then install it and sign in there.'))
-    startup=[program] if program else [user_shell(),'-lic',launch]
-    return 'exec '+' '.join(shlex.quote(word) for word in startup)
+    return 'exec '+shell_words(startup)
 
 def add_shell(q):
     launch=q.get('launch','bash')
-    command=launch_command(launch)
+    command=launch_command(launch,q.get('first'))
     if q.get('pane'):
         p=check(q)
         sid=q['sid']
         if not re.fullmatch(r'\$\d+',sid): raise ValueError(tr('会话标识已失效。','This session ID is no longer valid.'))
         sources=run('list-panes','-s','-t',sid,'-F','#{pane_id}').splitlines()
         if p['id'] not in sources: raise ValueError(tr('窗格已经移动，请刷新后重试。','The pane moved. Refresh and try again.'))
-        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',p['path'],command).strip()
+        pid=run('new-window','-d','-P','-F','#{pane_id}','-t',sid+':','-c',resolve(q.get('path') or p['path']),command).strip()
     else:
         name='tmuxlens-'+uuid.uuid4().hex[:6]
         pid=new_session('-s',name,'-c',HOME,'-x','110','-y','30',command)
@@ -272,18 +383,456 @@ def add_shell(q):
         created['session']=q['session']
     return created
 
-def snapshot(q):
-    p = check(q,history=True)
+def snapshot(q,p=None):
+    if p is None:p=check(q,history=True)
     limit = min(max(int(q.get('lines',250)), 30), 16000)
-    flags = '-ep' if q.get('raw') else '-epJ'
-    text = run('capture-pane',flags,'-S','-'+str(limit),'-t',p['id']).rstrip('\n')
+    state,rows = with_rows(p['id'],'#{cursor_flag} #{cursor_y} #{pane_height}','-J','-S','-'+str(limit))
+    text = rows.rstrip('\n')
+    blank=len(rows)-len(text)
     clipped=len(text)>850000
     if clipped: text = text[-850000:]
-    digest = hashlib.sha256(text.encode('utf8')).hexdigest()
+    # The line of the text that holds the cursor, or None while it is hidden.
+    shown,y,height=map(int,state.split())
+    cursor=text.count('\n')+blank-height+y if shown else None
+    digest = hashlib.sha256((str(cursor)+'\n'+text).encode('utf8')).hexdigest()
     result = dict(tag=digest,path=p['path'],command=p['cmd'],mode=p['mode'],
-                  history=p['history'],clipped=clipped)
+                  history=p['history'],clipped=clipped,cursor=cursor)
     if digest != q.get('tag'): result['text'] = text
     return result
+
+# A full-screen client can redraw the same few rows indefinitely. Only follow
+# a conversation linked to the foreground agent, never the newest project file.
+SESSION_ID = re.compile(r'[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}')
+ROLLOUT = re.compile(r'rollout-[0-9T:-]+-('+SESSION_ID.pattern+r')\.jsonl')
+
+def agent_process(p,kind):
+    # tcgetpgrp() on another session's terminal can fail with ENOTTY.
+    result=subprocess.run(['ps','-t',p['tty'],'-o','pid=,pgid=,tpgid=,comm='],
+                          stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,timeout=4)
+    found=[]
+    for line in result.stdout.decode('utf8','replace').splitlines():
+        fields=line.split(None,3)
+        if len(fields)!=4 or not fields[0].isdigit() or fields[1]!=fields[2]:continue
+        proc='/proc/'+fields[0]
+        try:
+            if os.stat(proc).st_uid!=os.geteuid():continue
+            with open(proc+'/cmdline','rb') as f: args=f.read(8192).decode('utf8','replace').split('\0')
+            name=os.path.basename(args[0]).lower()
+            if kind.lower() not in (fields[3].lower(),name):
+                if name not in ('node','nodejs') or len(args)<2 or kind.lower() not in os.path.basename(args[1]).lower():continue
+            found.append((proc,args))
+        except OSError:continue
+    # Prefer the binary over a node launcher in the same foreground group.
+    native=[item for item in found if os.path.basename(item[1][0]).lower()==kind.lower()]
+    matches=native or found
+    return matches[0] if len(matches)==1 else (None,None)
+
+def agent_home(proc,kind):
+    key,folder=('CODEX_HOME','.codex') if kind=='Codex' else ('CLAUDE_CONFIG_DIR','.claude')
+    with open(proc+'/environ','rb') as f:
+        for part in f.read(1024*1024).split(b'\0'):
+            if part.startswith((key+'=').encode()):
+                value=os.fsdecode(part.split(b'=',1)[1])
+                return value if os.path.isabs(value) else None
+    return os.path.join(HOME,folder)
+
+def owned_file(path):
+    info=os.lstat(path)
+    return stat.S_ISREG(info.st_mode) and info.st_uid==os.geteuid()
+
+def codex_project_threads(home,cwd,choice=None):
+    # Some CLI builds do not keep an open rollout. Offer a small list from
+    # the current directory only. No transcript is read until the user picks.
+    try:
+        import sqlite3
+        from pathlib import Path
+    except ImportError:return []
+    indexes=[(int(m.group(1)),name) for name in os.listdir(home)
+             for m in [re.fullmatch(r'state_(\d+)\.sqlite',name)] if m]
+    if not indexes:return []
+    root=os.path.realpath(os.path.join(home,'sessions'))+os.sep
+    db=os.path.join(home,max(indexes)[1])
+    if not owned_file(db):return []
+    try:
+        # An active index may have new sessions only in its WAL. Let SQLite
+        # read an existing WAL, but never create a journal for an idle index.
+        try:live=owned_file(db+'-wal') and owned_file(db+'-shm')
+        except OSError:live=False
+        uri=Path(db).as_uri()+('?mode=ro' if live else '?mode=ro&immutable=1')
+        conn=sqlite3.connect(uri,uri=True,timeout=0.3)
+        try:
+            query=('SELECT id,rollout_path,substr(title,1,90),updated_at FROM threads '
+                   'WHERE cwd=? AND archived=0')
+            # A previously selected thread can use the primary key. Never
+            # re-sort the whole project on every incremental update.
+            if choice:rows=conn.execute(query+' AND id=? LIMIT 1',(cwd,choice)).fetchall()
+            else:rows=conn.execute(query+' ORDER BY updated_at DESC LIMIT 32',(cwd,)).fetchall()
+        finally:conn.close()
+    except sqlite3.Error:return []
+    choices=[]
+    for sid,path,title,when in rows:
+        if not isinstance(sid,str) or not isinstance(path,str) or not isinstance(when,(float,int)):continue
+        match=ROLLOUT.fullmatch(os.path.basename(path))
+        if not os.path.isabs(path) or not match or match.group(1)!=sid or not os.path.realpath(path).startswith(root):continue
+        try:
+            if not owned_file(path):continue
+        except OSError:continue
+        choices.append((dict(id=sid,title=' '.join(str(title or '').split()),time=when),path))
+    return choices
+
+def claude_folder(home,cwd):
+    return os.path.join(home,'projects',re.sub('[^a-zA-Z0-9]','-',cwd))
+
+def claude_project_threads(home,cwd,choice=None):
+    # Do not open any conversation to infer its title. The directory, date and
+    # short session ID suffice for explicit selection, even with a missing PID file.
+    folder=claude_folder(home,cwd)
+    if os.path.islink(folder) or not os.path.isdir(folder):return []
+    if choice:
+        if not SESSION_ID.fullmatch(choice):return []
+        path=os.path.join(folder,choice+'.jsonl')
+        try:info=os.lstat(path)
+        except OSError:return []
+        if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid():return []
+        return [(dict(id=choice,title='',time=int(info.st_mtime)),path)]
+    result=[]
+    with os.scandir(folder) as files:
+        for file in files:
+            sid,ext=os.path.splitext(file.name)
+            if ext!='.jsonl' or not SESSION_ID.fullmatch(sid):continue
+            try:
+                if not owned_file(file.path):continue
+                updated=int(file.stat(follow_symlinks=False).st_mtime)
+            except OSError:continue
+            result.append((dict(id=sid,title='',time=updated),file.path))
+    return sorted(result,key=lambda row:row[0]['time'],reverse=True)[:32]
+
+def claude_log(home,sid,cwd):
+    root=os.path.join(home,'projects')
+    folder=claude_folder(home,cwd)
+    path=os.path.join(folder,sid+'.jsonl')
+    if not os.path.islink(folder) and os.path.lexists(path):return path
+    # Claude can change its cwd after startup. Only search for the exact ID
+    # reported by its PID file, never the most recent transcript in a project.
+    found=None
+    with os.scandir(root) as projects:
+        for index,project in enumerate(projects):
+            if index>=256:return None
+            if not project.is_dir(follow_symlinks=False):continue
+            candidate=os.path.join(project.path,sid+'.jsonl')
+            if not os.path.isfile(candidate):continue
+            if found:return None
+            found=candidate
+    return found
+
+def conversation_file(proc,args,kind,home):
+    if kind=='Claude':
+        pid=os.path.basename(proc)
+        meta=os.path.join(home,'sessions',pid+'.json')
+        if not owned_file(meta):return
+        with open(meta,'rb') as f: data=json.loads(f.read(65536))
+        if not isinstance(data,dict) or str(data.get('pid'))!=pid:return
+        sid,cwd=data.get('sessionId'),data.get('cwd')
+        if not isinstance(sid,str) or not SESSION_ID.fullmatch(sid) or not isinstance(cwd,str) or not os.path.isabs(cwd):return
+        root=os.path.join(home,'projects')
+        path=claude_log(home,sid,cwd)
+        if not path:return
+    else:
+        root=os.path.join(home,'sessions')
+        opened=set()
+        for fd in os.listdir(proc+'/fd'):
+            try: target=os.readlink(proc+'/fd/'+fd)
+            except OSError:continue
+            if ROLLOUT.fullmatch(os.path.basename(target)) and target.startswith(os.path.realpath(root)+os.sep):
+                opened.add(target)
+        if len(opened)==1:
+            path=opened.pop()
+            sid=ROLLOUT.fullmatch(os.path.basename(path)).group(1)
+        elif not opened and 'resume' in args:
+            # Resumed Codex threads may close the rollout between writes.
+            ids=[s for s in args[args.index('resume')+1:] if SESSION_ID.fullmatch(s)]
+            if len(ids)!=1 or uuid.UUID(ids[0]).version!=7:return
+            sid=ids[0]
+            import glob
+            timestamp=int(sid.replace('-','')[:12],16)//1000
+            files=[]
+            # A copied or migrated rollout may no longer be in its UUID date
+            # directory. The explicit resume ID can still resolve via the index.
+            if '--last' in args:return
+            for delta in (-86400,0,86400):
+                day=time.strftime('%Y/%m/%d',time.gmtime(timestamp+delta))
+                files.extend(glob.glob(glob.escape(os.path.join(root,day))+'/rollout-*-'+sid+'.jsonl'))
+            if not files:
+                matches=codex_project_threads(home,os.readlink(proc+'/cwd'),sid)
+                if len(matches)==1:files.append(matches[0][1])
+            if len(files)!=1:return
+            path=files[0]
+        else:return
+    if os.path.realpath(path).startswith(os.path.realpath(root)+os.sep) and owned_file(path):
+        return path,sid
+
+def codex_response(payload):
+    # Older rollouts without visible event messages only store response items.
+    # Allow typed chat text, never tool calls, images, reasoning or developer
+    # instructions. User-role context injected by the client is not a prompt.
+    if payload.get('type')!='message' or payload.get('role') not in ('user','assistant'):return
+    if payload.get('status') not in (None,'completed'):return
+    role=payload['role']
+    kind='input_text' if role=='user' else 'output_text'
+    parts=payload.get('content')
+    if not isinstance(parts,list):return
+    texts=[]
+    for part in parts:
+        if not isinstance(part,dict) or part.get('type')!=kind or not isinstance(part.get('text'),str):return
+        text=part['text']
+        if role=='user' and text.lstrip().lower().startswith(('<','# agents.md ','# agents.md\n','[system')):return
+        texts.append(text)
+    return role,'\n\n'.join(texts)
+
+# Claude logs what a slash command did, such as a new model or setting. Menus
+# that were only closed again leave a line too, which says nothing new.
+LOCAL_RESULT=re.compile(r'\s*<local-command-(stdout|stderr)>(.*)</local-command-\1>\s*\Z',re.S)
+LOCAL_QUIET=re.compile(r'(?i)\s*(?:\(no content\)|no changes|kept model as\b.*|did not\b.*|.{0,80}\b(?:dismissed|cancell?ed|closed|goodbye|bye)\b.{0,40})?\s*\Z')
+
+def command_result(text):
+    found=LOCAL_RESULT.match(text) if isinstance(text,str) else None
+    if not found:return
+    text=_STYLES.sub('',found.group(2)).strip('\n').rstrip()
+    if not LOCAL_QUIET.match(text):return dict(type='result',text=text[:20000])
+
+# Claude also puts pasted text between two tags of its own. The words are what was sent.
+PASTED=re.compile(r'</?pasted_content id="\w+"(?: path="[^"]*")?>\n?')
+
+def reply_model(data,sid):
+    if not isinstance(data,dict) or data.get('type')!='assistant' or data.get('sessionId')!=sid or data.get('isSidechain'):return
+    message=data.get('message')
+    name=message.get('model') if isinstance(message,dict) else None
+    # Notices written by the CLI itself carry a placeholder in brackets.
+    if not isinstance(name,str) or not name or name[0]=='<':return
+    effort=data.get('effort')
+    return dict(name=name[:120],effort=effort[:20] if isinstance(effort,str) else None)
+
+def chat_record(data,kind,sid,responses=False):
+    if not isinstance(data,dict):return
+    if kind=='Claude':
+        if data.get('sessionId')!=sid or data.get('isSidechain') or data.get('isMeta') or data.get('isCompactSummary'):return
+        role=data.get('type')
+        if role=='system' and data.get('subtype')=='local_command':return command_result(data.get('content'))
+        message=data.get('message')
+        if not isinstance(message,dict) or message.get('role')!=role or role not in ('user','assistant'):return
+        text=message.get('content')
+        if isinstance(text,list):
+            text='\n\n'.join(item['text'] for item in text if isinstance(item,dict) and item.get('type')=='text' and isinstance(item.get('text'),str))
+        if isinstance(text,str) and text.lstrip().startswith(('<local-command-','<command-name>','<system-reminder>','<task-notification>')):return command_result(text)
+        if role=='user' and isinstance(text,str):text=PASTED.sub('',text)
+    else:
+        payload=data.get('payload')
+        if not isinstance(payload,dict):return
+        if data.get('type')=='event_msg':
+            role={'user_message':'user','agent_message':'assistant'}.get(payload.get('type'))
+            text=payload.get('message')
+            if not role:return
+        elif responses and data.get('type')=='response_item':
+            result=codex_response(payload)
+            if not result:return
+            role,text=result
+        else:return
+        # Codex marks a finished plan with a tag of its own.
+        if role=='assistant' and isinstance(text,str):text=re.sub(r'(?m)^</?proposed_plan>[ \t]*$\n?','',text)
+    if isinstance(text,str) and text.strip():
+        return dict(type='user' if role=='user' else 'reply',text=text.strip())
+
+# Each page ends its backwards walk on a user message, including every reply
+# in that turn. The byte cursor stays valid when new turns arrive. Transport
+# limits are safeguards for exceptionally long turns, not message boundaries.
+TRANSCRIPT_TURNS = 10
+TRANSCRIPT_SCAN = 6*1024*1024
+TRANSCRIPT_LINE = 12*1024*1024
+TRANSCRIPT_CHARS = 140000
+TRANSCRIPT_MAX_CHARS = 1024*1024
+TRANSCRIPT_MAX_ROWS = 2048
+CODEX_EVENT = re.compile(br'"type"\s*:\s*"(?:user_message|agent_message)"')
+
+def transcript_end(f,size):
+    # A writer may still be appending the final line. Do not advance the
+    # refresh watermark across partial UTF-8 or JSON. Imported logs sometimes
+    # finish at a complete JSON object without a trailing newline.
+    if not size:return 0
+    f.seek(size-1)
+    if f.read(1)==b'\n':return size
+    # A short unfinished line should not require reading megabytes on each
+    # poll. Grow the tail window only if it is missing the previous newline.
+    window=min(4096,TRANSCRIPT_LINE)
+    while True:
+        lower=max(0,size-window)
+        f.seek(lower)
+        buf=f.read(size-lower)
+        start=buf.rfind(b'\n')+1
+        if start or not lower:break
+        if window>=TRANSCRIPT_LINE:return None
+        window=min(window*2,TRANSCRIPT_LINE)
+    try:json.loads(buf[start:])
+    except (ValueError,RecursionError):return lower+start
+    return size
+
+def transcript_page(f,offset,kind,sid,since=0,stats=None):
+    if stats is None:stats={}
+    stats['skipped']=0
+    stats['partial']=False
+    stats['model']=None
+    if offset==since:return [],since
+    # A previous page may have stopped inside a single oversized record. Do
+    # not parse a fragment as a complete message or count it more than once.
+    f.seek(offset-1)
+    fragment=f.read(1)!=b'\n' and f.seek(0,os.SEEK_END)>offset
+    lower=max(since,offset-TRANSCRIPT_SCAN)
+    f.seek(lower)
+    buf=f.read(offset-lower)
+    # Grow the scan only when a single long record fills the entire page.
+    if lower>since and buf.rfind(b'\n',0,len(buf)-1)<0:
+        start=max(since,offset-TRANSCRIPT_LINE)
+        f.seek(start)
+        buf=f.read(lower-start)+buf
+        lower=start
+    aligned=lower==since
+    if not aligned:
+        f.seek(lower-1)
+        aligned=f.read(1)==b'\n'
+    # In mixed logs, event_msg is authoritative. Check both sides of a page
+    # boundary, including a refresh between an event and its companion item.
+    responses=False
+    if kind=='Codex' and not CODEX_EVENT.search(buf):
+        f.seek(max(0,lower-65536))
+        before=f.read(min(65536,lower))
+        f.seek(offset)
+        responses=not (CODEX_EVENT.search(before) or CODEX_EVENT.search(f.read(65536)))
+    rows=[]
+    size=turns=0
+    boundary=None
+    orphan=None
+    end=buf.rfind(b'\n')+1 if fragment else len(buf)
+    while end:
+        split=buf.rfind(b'\n',0,end-1)
+        if split<0 and not aligned:
+            if end==len(buf):
+                # A trace larger than the hard bound cannot be parsed safely.
+                # Walk past it in bounded steps, leaving previous rows reachable.
+                stats['skipped']+=1
+                end=0
+            break
+        row=buf[split+1:end]
+        if not row.strip():
+            end=split+1
+            continue
+        try:
+            data=json.loads(row)
+            if kind=='Claude' and not stats['model']:
+                used=reply_model(data,sid)
+                if used:stats['model']=dict(used,at=lower+split+1)
+            item=chat_record(data,kind,sid,responses)
+        except (ValueError,TypeError,RecursionError):
+            stats['skipped']+=1
+            item=None
+        if item:
+            length=len(item['text'])
+            if rows and (len(rows)>=TRANSCRIPT_MAX_ROWS or size+length>TRANSCRIPT_MAX_CHARS):break
+            if rows and size+length>TRANSCRIPT_CHARS:
+                if boundary:break
+                # Some imported files contain only assistant messages. Keep
+                # a size fallback in case this scan finds no prompt at all.
+                if not orphan:orphan=len(rows),end,stats['skipped']
+            item['id']=str(lower+split+1)
+            size+=length
+            rows.append(item)
+            if item['type']=='user':
+                turns+=1
+                boundary=len(rows),split+1,stats['skipped']
+                if turns>=TRANSCRIPT_TURNS or size>=TRANSCRIPT_CHARS:
+                    end=split+1
+                    break
+        end=split+1
+    # When a scan or transfer budget runs out halfway through the next older
+    # turn, defer the whole turn. Its messages and skipped records must only
+    # count once. A lone giant turn still makes progress in bounded chunks.
+    checkpoint=boundary if lower+end>since else None
+    if not turns:checkpoint=orphan
+    if checkpoint:
+        count,end,stats['skipped']=checkpoint
+        del rows[count:]
+    stats['partial']=bool(rows and not turns and lower+end>since)
+    return list(reversed(rows)),lower+end
+
+def transcript(q):
+    p=check(q)
+    kind=agent(p['cmd'],p['tty'])
+    if not kind or p['cmd']!=q['command']:return dict(unavailable=True,reason='process')
+    choice=q.get('choice')
+    if choice and (not isinstance(choice,str) or not SESSION_ID.fullmatch(choice)):return {'changed':True}
+    try:
+        proc,args=agent_process(p,kind)
+        if not proc:return dict(unavailable=True,reason='process')
+        home=agent_home(proc,kind)
+        if not home:return dict(unavailable=True,reason='access')
+        try:found=conversation_file(proc,args,kind,home)
+        except (OSError,ValueError,OverflowError):found=None
+        confirmed=bool(found)
+        if found and choice and choice!=found[1]:return {'changed':True}
+        if not found and q.get('auto'):
+            # Never list unrelated project titles or auto-select a fallback
+            # during live polling. Only an explicit picker may do that.
+            return dict(unavailable=True,reason='session')
+        if not found:
+            project_threads=codex_project_threads if kind=='Codex' else claude_project_threads
+            options=project_threads(home,p['path'],choice) if p.get('path') else []
+            if options and not choice:return dict(options=[item for item,path in options])
+            found=next(((path,item['id']) for item,path in options if item['id']==choice),None)
+            if choice and not found:return {'changed':True}
+        if not found:return dict(unavailable=True,reason='session')
+        path,sid=found
+        fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+        with os.fdopen(fd,'rb') as f:
+            info=os.fstat(fd)
+            if not stat.S_ISREG(info.st_mode) or info.st_uid!=os.geteuid():return dict(unavailable=True,reason='access')
+            # Resuming the same file under a different PID preserves its cursor.
+            key=hashlib.sha256(('%s:%s:%s:%s'%(kind,sid,info.st_dev,info.st_ino)).encode()).hexdigest()
+            if q.get('source') not in (None,key):return {'changed':True}
+            since=q.get('since',0)
+            if type(since)!=int or not 0<=since<=info.st_size or since and not q.get('source'):return {'changed':True}
+            selected=sid if kind=='Codex' or choice else None
+            if q.get('source') and q.get('cursor') is None and since==info.st_size:
+                # No new bytes. Neither parse the log nor repeat a tmux
+                # lookup when the response contains no conversation data.
+                return dict(source=key,cursor=since,items=[],choice=selected,confirmed=confirmed,
+                            fileEnd=since,skipped=0,pending=False,partial=False)
+            file_end=transcript_end(f,info.st_size)
+            if file_end is None:return dict(unavailable=True,reason='format')
+            pos=file_end if q.get('cursor') is None else q['cursor']
+            if type(pos)!=int or not since<=pos<=file_end:return {'changed':True}
+            stats={}
+            rows,cursor=transcript_page(f,pos,kind,sid,since,stats)
+            if os.fstat(fd).st_size<file_end:return {'changed':True}
+        current=check(q)
+        if current['cmd']!=p['cmd']:return {'changed':True}
+        return dict(source=key,cursor=cursor,items=rows,choice=selected,confirmed=confirmed,
+                    fileEnd=file_end,skipped=stats['skipped'],partial=stats['partial'],model=stats['model'],pending=file_end<info.st_size)
+    except (PermissionError,subprocess.TimeoutExpired):
+        return dict(unavailable=True,reason='access')
+    except OSError:
+        return dict(unavailable=True,reason='session')
+    except ValueError:
+        return dict(unavailable=True,reason='format')
+
+
+typed_at = {}
+def type_keys(pane, data):
+    send_bytes(pane,data)
+    typed_at[pane]=time.monotonic()
+
+def typing_done(pane):
+    # Codex takes an Enter right behind typed text for part of a paste, and then
+    # /model stays in the composer instead of opening the list.
+    rest=typed_at.pop(pane,0)+.18-time.monotonic()
+    if rest>0:time.sleep(rest)
 
 def edit_command(q):
     # Only mirror a slash command name. Arguments and ordinary drafts stay local.
@@ -296,18 +845,48 @@ def edit_command(q):
         raise ValueError(tr('请在 Agent 对话中使用 / 命令。','Use slash commands in an agent session.'))
     common=len(os.path.commonprefix([old,new]))
     data=b'\x7f'*(len(old)-common)+new[common:].encode('ascii')
-    if data: send_bytes(p['id'],data)
+    if data: type_keys(p['id'],data)
+    return True
+
+_STYLES = re.compile(r'\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]|[\x00-\x08\x0b-\x1f\x7f]')
+MENU_KEYS = ('Up','Down','Left','Right','Space','Tab','Escape','Enter','PageUp','PageDown','s')
+
+def menu_key(q):
+    # Guard both navigation and confirmation against a replaced UI. Compare the
+    # prompt itself: a spinner or a blinking mark elsewhere is no reason to
+    # refuse, a different command or cursor position is. A batch contains only
+    # one direction, never a trailing automatic Enter.
+    key,count,text,tail=q.get('key'),q.get('count',1),q.get('text'),q.get('tail')
+    if type(tail)!=str or not tail.strip():raise ValueError('Invalid menu')
+    if text is None:
+        if (key not in MENU_KEYS or type(count)!=int or not 1<=count<=40 or
+                (count!=1 and key not in ('Up','Down','Left','Right'))):
+            raise ValueError(tr('无效的菜单操作。','Invalid menu action.'))
+    elif type(text)!=str or len(text)>4000 or re.search(r'[\x00-\x1f\x7f]',text):
+        raise ValueError(tr('请输入一行不超过 4000 字的内容。','Enter one line of up to 4,000 characters.'))
+    if key=='Enter':typing_done(q['pane'])
+    p=check(q,writing=True,history=True)
+    if p['mode'] or not agent(p['cmd'],p['tty']):return False
+    screen=run('capture-pane','-epJ','-S','-260','-t',p['id'])
+    screen='\n'.join(_STYLES.sub('',line).rstrip() for line in screen.split('\n')).rstrip()
+    if screen!=tail and not screen.endswith('\n'+tail):return False
+    if text is None:run('send-keys','-t',p['id'],*([key]*count))
+    else:
+        # Ctrl+U first when the field already holds something.
+        data=(b'\x15' if q.get('erase') else b'')+text.encode('utf8')
+        if data:type_keys(p['id'],data)
     return True
 
 def send_text(q):
     p = check(q, True)
-    text = q['text'].replace('\n','\n').replace('\r','\n')
-    if not text or len(text.encode('utf8'))>500000: raise ValueError(tr('消息为空或超过 500 KB。','The message is empty or exceeds 500 KB.'))
+    text = q['text'].replace('\r','\n')
+    data = text.encode('utf8')
+    if not data or len(data)>500000: raise ValueError(tr('消息为空或超过 500 KB。','The message is empty or exceeds 500 KB.'))
     if re.search(r'[\x00-\x08\x0b-\x1f\x7f]',text):
         raise ValueError(tr('消息含终端控制字符，请清除后再发送。','Remove terminal control characters before sending.'))
     name = 'tmuxlens-' + uuid.uuid4().hex
     try:
-        run('load-buffer','-b',name,'-',data=text.encode('utf8'))
+        run('load-buffer','-b',name,'-',data=data)
         check(q,True)
         run('paste-buffer','-p','-d','-b',name,'-t',p['id'])
     finally:
@@ -465,6 +1044,10 @@ def cancel(k):
         state['f'].close()
         try: os.unlink(state['tmp'])
         except FileNotFoundError: pass
+        # A canceled handoff leaves no empty folder behind.
+        if state.get('made'):
+            try: os.rmdir(os.path.dirname(state['dest']))
+            except OSError: pass
     stream = downloads.pop(k,None)
     if stream: stream.close()
 
@@ -479,13 +1062,13 @@ def transfer(q):
             raise ValueError(tr('文件名无效','Invalid file name.'))
         if k in uploads: raise ValueError(tr('正在上传此文件','This file is already uploading.'))
         temp = tempfile.NamedTemporaryFile(dir=directory,prefix='.tmuxlens-',delete=False)
-        uploads[k] = dict(f=temp, tmp=temp.name, dest=os.path.join(directory,name), size=int(q['size']))
+        uploads[k] = dict(f=temp, tmp=temp.name, dest=os.path.join(directory,name), size=int(q['size']), window=window(q))
         return True
     if op=='write':
         state = uploads[k]
         if state['f'].tell()!=q['offset']: raise ValueError(tr('文件偏移不匹配','The upload offset does not match.'))
         data = base64.b64decode(q['data'],validate=True)
-        if len(data)>CHUNK or state['f'].tell()+len(data)>state['size']: raise ValueError(tr('文件长度不匹配','The file size does not match.'))
+        if len(data)>CHUNK or 0<=state['size']<state['f'].tell()+len(data): raise ValueError(tr('文件长度不匹配','The file size does not match.'))
         state['f'].write(data)
         return len(data)
     if op=='finish':
@@ -514,16 +1097,366 @@ def transfer(q):
         return base64.b64encode(data).decode('ascii')
     raise ValueError(tr('未知的文件操作','Unknown file operation.'))
 
+# Handing a project over to another server. The agent on this side writes HANDOFF.md and
+# pack.json into a small folder of the project. The app carries one archive across, and the
+# agent on the other side starts by reading HANDOFF.md.
+HANDOFF = '.tmuxlens'
+CACHES = {'__pycache__','.mypy_cache','.pytest_cache','.ruff_cache','.ipynb_checkpoints',HANDOFF}
+# Environments hold absolute paths, so they are rebuilt on the other side.
+ENVIRONMENTS = {'pyvenv.cfg','conda-meta'}
+SECRETS = re.compile(r'\.env(?:\.(?!example$|sample$|template$).*)?|\.(?:netrc|git-credentials|pypirc|npmrc)|'
+                     r'id_(?:rsa|dsa|ecdsa|ed25519)|credentials(?:\.json)?|.+\.(?:pem|key|p12|pfx)',re.I)
+
+def within(root, path):
+    return path==root or path.startswith(root.rstrip('/')+'/')
+
+def travel(root, picked, left):
+    """Yield everything the archive takes along. What has to stay behind goes to left."""
+    real=os.path.realpath(root)
+    stack=list(reversed(picked))
+    while stack:
+        rel=stack.pop()
+        full,name=os.path.join(root,rel),os.path.basename(rel)
+        try:
+            info=os.lstat(full)
+            link=''
+            if stat.S_ISDIR(info.st_mode):
+                if name in CACHES: continue
+                names=sorted(os.listdir(full))
+                if name=='node_modules' or ENVIRONMENTS.intersection(names): raise ValueError()
+                stack.extend(rel+'/'+n for n in reversed(names))
+            elif stat.S_ISLNK(info.st_mode):
+                link=os.readlink(full)
+                if os.path.isabs(link) or not within(real,os.path.realpath(full)): raise ValueError()
+            elif not stat.S_ISREG(info.st_mode) or SECRETS.fullmatch(name): raise ValueError()
+        except (OSError,ValueError):
+            left.append(rel)
+            continue
+        yield rel,full,info,link
+
+def chosen(root, paths):
+    """Clean relative paths inside the project, without the ones that another one already covers."""
+    found=[]
+    for path in paths:
+        if not path or '\x00' in path: continue
+        rel=os.path.relpath(os.path.join(root,path),root)
+        if rel!='.' and rel.split('/')[0]!='..' and rel not in found: found.append(rel)
+    return [rel for rel in found if not any(rel!=other and within(other,rel) for other in found)]
+
+def handoff_name(token):
+    """Every conversation has one folder of its own, so only its latest document is ever kept."""
+    return hashlib.sha256(token.encode()).hexdigest()[:8]
+
+def handoff_place(q):
+    root=check(q)['path']
+    return root,os.path.join(root,HANDOFF,handoff_name(q['token']))
+
+def handoff_begin(q):
+    root,folder=handoff_place(q)
+    try:
+        os.makedirs(folder,exist_ok=True)
+        ignore=os.path.join(root,HANDOFF,'.gitignore')
+        if not os.path.exists(ignore):
+            with open(ignore,'w') as f: f.write('*\n')
+    except OSError as error:
+        raise ValueError(tr('不能在项目目录里新建文件夹：','Cannot create a folder in the project: ')+(error.strerror or str(error)))
+    return dict(root=root,folder=folder)
+
+def handoff_last(q):
+    """The finished document of this conversation. It can be used again after a handoff was left.
+    Without one, the newest in the project whose conversation is not open any more, with its title."""
+    root,own=handoff_place(q)
+    base=os.path.dirname(own)
+    def finished(folder):
+        state=handoff_state(dict(folder=folder))
+        if state['doc'] and state['pack']: return os.stat(os.path.join(folder,'HANDOFF.md')).st_mtime,folder
+    found,title=finished(own),''
+    if not found:
+        open_now={handoff_name(p['token']) for p in panes()}
+        try: names=sorted(os.listdir(base),reverse=True)[:200]
+        except OSError: return None
+        found=max(filter(None,(finished(os.path.join(base,name)) for name in names if name not in open_now)),default=None)
+        if not found: return None
+        with open(os.path.join(found[1],'HANDOFF.md'),encoding='utf8',errors='replace') as f: text=f.read(8000)
+        title=next((line.strip('# \t') for line in text.splitlines() if line.startswith('#')),'')[:100]
+    return dict(root=root,folder=found[1],age=max(0,int(time.time()-found[0])),title=title)
+
+NOTE = re.compile(r'\s*<!-- tmuxlens -->.*?<!-- /tmuxlens -->\s*',re.S)
+
+def handoff_note(q):
+    """End the document with the list of what travels along. It replaces an earlier list."""
+    path=os.path.join(q['folder'],'HANDOFF.md')
+    info=os.stat(path)
+    with open(path,encoding='utf8',errors='surrogateescape') as f: text=f.read()
+    text=NOTE.sub('\n\n',text).rstrip()+'\n\n<!-- tmuxlens -->\n'+q['text']+'\n<!-- /tmuxlens -->\n'
+    # A new file works even if the agent left a read-only one. It keeps the time of the agent's own words.
+    fd,made=tempfile.mkstemp(dir=q['folder'])
+    with os.fdopen(fd,'w',encoding='utf8',errors='surrogateescape') as f: f.write(text)
+    os.chmod(made,stat.S_IMODE(info.st_mode)|0o600)
+    os.utime(made,ns=(info.st_atime_ns,info.st_mtime_ns))
+    os.replace(made,path)
+    return text[:400000]
+
+def wishlist(folder):
+    """What the agent recommends to take along, or None while pack.json is missing or half written."""
+    try:
+        with open(os.path.join(folder,'pack.json'),'rb') as f: data=json.loads(f.read(1<<20).decode('utf8'))
+    except (OSError,ValueError):
+        return None
+    if isinstance(data,dict): data=next((v for v in data.values() if isinstance(v,list)),[])
+    rows=[]
+    for item in data if isinstance(data,list) else []:
+        if isinstance(item,str): item=dict(path=item)
+        if isinstance(item,dict) and isinstance(item.get('path'),str):
+            rows.append((os.path.expanduser(item['path'].strip()),str(item.get('reason') or '')[:300],
+                         str(item.get('level')).strip().lower()=='high'))
+    return rows[:200]
+
+def handoff_state(q):
+    def stamp(name):
+        try: info=os.stat(os.path.join(q['folder'],name))
+        except OSError: return ''
+        return '%d:%d'%(info.st_mtime_ns,info.st_size) if info.st_size else ''
+    # pack.json is written last, so a new one means that both files are ready.
+    return dict(doc=stamp('HANDOFF.md'),pack=stamp('pack.json') if wishlist(q['folder']) is not None else '')
+
+def handoff_contents(q):
+    """The recommended files, or those the user adds, with their sizes and what has to stay."""
+    root=q['root']
+    limit=time.monotonic()+12
+    left,found=[],{}
+    for path,reason,must in [(path,'',False) for path in q['added']] if 'added' in q else wishlist(q['folder']) or []:
+        rel=(chosen(root,[path]) or [None])[0]
+        if not rel or CACHES.intersection(rel.split('/')): left.append(path)
+        elif os.path.lexists(os.path.join(root,rel)): found.setdefault(rel,(reason,must))
+    items=[]
+    for rel,(reason,must) in sorted(found.items(),key=lambda item:not item[1][1]):
+        size=files=0
+        partial=False
+        for _,_,info,_ in travel(root,[rel],left):
+            if stat.S_ISREG(info.st_mode):
+                size+=info.st_size
+                files+=1
+            if time.monotonic()>limit:
+                partial=True
+                break
+        if rel in left: continue
+        items.append(dict(path=rel,dir=os.path.isdir(os.path.join(root,rel)),size=size,files=files,
+                          partial=partial,reason=reason,must=must))
+    return dict(items=items,left=left[:200])
+
+class Package:
+    """A tar.gz that is made while it is read, so it needs no space on this server."""
+    def __init__(self, root, picked, doc, name):
+        self.sent=self.done=0
+        self.ended=False
+        self.buffer=b''
+        self.parts=self.make(root,picked,doc,name)
+    def make(self, root, picked, doc, name):
+        box=io.BytesIO()
+        out=gzip.GzipFile(filename='',mode='wb',compresslevel=1,fileobj=box,mtime=0)
+        def members():
+            yield name,doc,os.stat(doc),''
+            ignore=os.path.join(root,HANDOFF,'.gitignore')
+            if name.startswith(HANDOFF+'/') and os.path.isfile(ignore): yield HANDOFF+'/.gitignore',ignore,os.stat(ignore),''
+            for item in travel(root,chosen(root,picked),[]):
+                if item[0]!=name: yield item
+        for rel,full,info,link in members():
+            entry=tarfile.TarInfo(rel)
+            entry.mtime=int(info.st_mtime)
+            entry.mode=0o755 if info.st_mode&0o100 else 0o644
+            source=None
+            if link: entry.type,entry.linkname=tarfile.SYMTYPE,link
+            elif stat.S_ISDIR(info.st_mode): entry.type=tarfile.DIRTYPE
+            else:
+                try: source=open(full,'rb')
+                except OSError: continue
+                entry.size=info.st_size
+            out.write(entry.tobuf(tarfile.PAX_FORMAT,'utf-8','surrogateescape'))
+            if source:
+                with source:
+                    rest=entry.size
+                    while rest:
+                        # A log can shrink meanwhile. The size in its header has to stay true.
+                        data=source.read(min(rest,CHUNK)) or bytes(min(rest,CHUNK))
+                        out.write(data)
+                        rest-=len(data)
+                        self.done+=len(data)
+                        yield box.getvalue()
+                        box.seek(0)
+                        box.truncate()
+                out.write(bytes(-entry.size%512))
+        out.write(bytes(1024))
+        out.close()
+        yield box.getvalue()
+    def read(self, offset):
+        if self.ended: return dict(data='',done=self.done,end=True)
+        if offset!=self.sent: raise ValueError(tr('下载偏移不匹配','The download offset does not match.'))
+        while len(self.buffer)<CHUNK:
+            part=next(self.parts,None)
+            if part is None:
+                self.ended=True
+                break
+            self.buffer+=part
+        data,self.buffer=self.buffer[:CHUNK],self.buffer[CHUNK:]
+        if self.buffer: self.ended=False
+        self.sent+=len(data)
+        return dict(data=base64.b64encode(data).decode('ascii'),done=self.done,end=self.ended)
+    def close(self):
+        self.parts.close()
+
+def same(path, source, size):
+    """Read a member of the archive and compare it with the file that is already there."""
+    equal=os.path.isfile(path) and os.path.getsize(path)==size
+    with open(path,'rb') if equal else io.BytesIO() as f:
+        for data in iter(lambda:source.read(CHUNK),b''):
+            equal=equal and f.read(len(data))==data
+    return equal
+
+def unpack(archive, root):
+    """Unpack beside what is already there. Only an earlier handoff is replaced, and nothing leaves the folder."""
+    real=os.path.realpath(root)
+    kept=[]
+    count=0
+    with gzip.open(archive,'rb') as raw:
+        with tarfile.open(fileobj=raw,mode='r|') as tar:
+            for entry in tar:
+                name=entry.name
+                path=os.path.join(root,name)
+                if os.path.isabs(name) or '..' in name.split('/') or not (entry.isreg() or entry.isdir() or entry.issym()):
+                    raise ValueError(tr('压缩包里有不该出现的路径：','The archive holds an unexpected path: ')+name[:200])
+                # An existing link may lead to somewhere else on this server.
+                if not within(real,os.path.realpath(os.path.dirname(path))):
+                    kept.append(name)
+                    continue
+                if entry.isdir():
+                    if not os.path.isdir(path):
+                        if os.path.lexists(path): kept.append(name)
+                        else: os.makedirs(path)
+                    continue
+                os.makedirs(os.path.dirname(path),exist_ok=True)
+                if entry.issym():
+                    if os.path.lexists(path): kept.append(name)
+                    elif within(real,os.path.realpath(os.path.join(os.path.dirname(path),entry.linkname))): os.symlink(entry.linkname,path)
+                    continue
+                source=tar.extractfile(entry)
+                if name.startswith(HANDOFF+'/') and os.path.lexists(path): os.unlink(path)
+                try: fd=os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o755 if entry.mode&0o100 else 0o644)
+                except FileExistsError:
+                    if not same(path,source,entry.size): kept.append(name)
+                    continue
+                with os.fdopen(fd,'wb') as f: shutil.copyfileobj(source,f,CHUNK)
+                os.utime(path,(entry.mtime,entry.mtime))
+                count+=1
+        # Read to the end, where gzip checks that everything arrived unharmed.
+        while raw.read(CHUNK): pass
+    return dict(files=count,kept=kept[:20],more=max(0,len(kept)-20))
+
+def handoff_unpack(q):
+    state=uploads.pop(q['key'])
+    try:
+        state['f'].close()
+        return unpack(state['tmp'],os.path.dirname(state['dest']))
+    finally:
+        os.unlink(state['tmp'])
+
+def handoff_look(q):
+    """Is this a good folder to put the project in?"""
+    path=resolve(q['path'].strip() or HOME)
+    above=path
+    while not os.path.lexists(above): above=os.path.dirname(above)
+    found=dict(path=path,exists=above==path,ok=os.path.isdir(above) and os.access(above,os.W_OK|os.X_OK),items=0,free=0)
+    try:
+        found['free']=shutil.disk_usage(above).free
+        if found['exists']: found['items']=len(os.listdir(path))
+    except OSError: pass
+    return found
+
+def ask_agent(launch, *args):
+    """Run codex or claude once for an answer about itself. This starts no session."""
+    try:
+        done=subprocess.run(agent_command(launch,*args),stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT,timeout=15,start_new_session=True)
+    except (OSError,TypeError,subprocess.TimeoutExpired):
+        return 1,''
+    return done.returncode,done.stdout.decode('utf8','replace')
+
+def codex_models(text):
+    try: data=json.JSONDecoder().raw_decode(text[text.index('{'):])[0]['models']
+    except (ValueError,KeyError,TypeError): return []
+    return [dict(id=m['slug'],name=m.get('display_name') or m['slug'],
+                 efforts=[e['effort'] for e in m.get('supported_reasoning_levels') or [] if isinstance(e,dict) and e.get('effort')])
+            for m in data if isinstance(m,dict) and m.get('slug') and m.get('visibility')=='list']
+
+def claude_options(text):
+    """Model aliases and effort levels as this release lists them in its own help."""
+    model=re.search(r'--model <model>(.*?)\n\s+-',text,re.S)
+    effort=re.search(r'--effort <level>[^(]*\(([^)]*)\)',text)
+    names=re.findall(r"'([a-z]+)'",model.group(1)) if model else []
+    levels=re.findall(r'[a-z]+',effort.group(1)) if effort else []
+    return [dict(id=n,name=n.capitalize(),efforts=levels) for n in names],levels
+
+def agent_facts(launch):
+    if not agent_command(launch): return dict(installed=False)
+    if launch=='codex':
+        code,text=ask_agent(launch,'login','status')
+        signed=False if 'not logged in' in text.lower() else True if code==0 else None
+        models=codex_models(ask_agent(launch,'debug','models')[1])
+        return dict(installed=True,signed=signed,models=models,efforts=[])
+    code,text=ask_agent(launch,'auth','status')
+    found=re.search(r'"loggedIn":\s*(true|false)',text)
+    models,efforts=claude_options(ask_agent(launch,'--help')[1])
+    return dict(installed=True,signed=found and found.group(1)=='true',models=models,efforts=efforts)
+
+def handoff_agents(q):
+    facts={}
+    def look(launch): facts[launch]=agent_facts(launch)
+    workers=[threading.Thread(target=look,args=(launch,),daemon=True) for launch in ('claude','codex')]
+    for worker in workers: worker.start()
+    for worker in workers: worker.join()
+    return facts
+
+def handoff(q):
+    action,key=q['action'],q.get('key')
+    if action=='begin': return handoff_begin(q)
+    if action=='last': return handoff_last(q)
+    if action=='state': return handoff_state(q)
+    if action=='note': return handoff_note(q)
+    if action=='look': return handoff_look(q)
+    if action=='pack':
+        downloads[key]=Package(q['root'],q['picked'],os.path.join(q['folder'],'HANDOFF.md'),q['name'])
+        return True
+    if action=='read': return downloads[key].read(q['offset'])
+    if action=='receive':
+        path=resolve(q['path'])
+        made=not os.path.isdir(path)
+        try: os.makedirs(path,exist_ok=True)
+        except OSError as error: raise ValueError(tr('不能新建这个目录：','Cannot create this folder: ')+(error.strerror or str(error)))
+        transfer(dict(q,op='upload',path=path,name='handoff.tar.gz',size=-1))
+        uploads[key]['made']=made
+        return path
+    raise ValueError(tr('不支持的操作。','Unsupported operation.'))
+
+# These can take a while. Input and other windows must not wait for them.
+SLOW = {'contents':handoff_contents,'agents':handoff_agents,'unpack':handoff_unpack}
+
+def schedule_handoff(q):
+    def work():
+        try: emit(dict(id=q['id'],ok=True,value=SLOW[q['action']](q)))
+        except Exception as error: emit(dict(id=q['id'],ok=False,error=str(error)[:500]))
+    threading.Thread(target=work,daemon=True).start()
+
 # Status monitoring is limited to registered agent panes. Never store a transcript,
 # compare two unrelated panes, or use a quiet timer alone as a completion signal.
 def _pattern(s):
     return re.compile(s,re.I)
 
 _RULE=_pattern(r'^[─━╌┄═]{5,}$')
-_CODEX_END=_pattern(r'^Worked for\s+(?:\d+(?:\.\d+)?\s*[dhms]\s*){1,5}(?:[•·]\s*[^•·]{0,42}\d{1,2}:\d\d(?:\s*[AP]M)?)?$')
+_CODEX_END=_pattern(r'^Worked for\s+(?:<?\d+(?:\.\d+)?\s*[dhms]\s*){1,5}(?:[•·]\s*[^•·]{0,42}\d{1,2}:\d\d(?:\s*[AP]M)?)?$')
 _CLAUDE_END=_pattern(r'^[✻✽✳✢✶✦✴*]\s*[a-z]{2,35}\s+for\s+(?:\d+(?:\.\d+)?\s*[dhms]\s*){1,5}(?:[·•]\s*(?:done\s+)?\d{1,2}:\d\d(?:\s*[AP]M)?)?(?:\s*[·•].*)?$')
 _BUSY=_pattern(r'\b(?:esc(?:ape)?\s+to\s+(?:interrupt|stop|cancel)|ctrl\+c to interrupt|press esc to interrupt)\b|^[◦✻✽✢✶✦✳⠁-⣿]\s*[^…\n]{1,56}(?:…|\.{3})(?:\s|\(|$)|按\s*(?:esc|escape)\s*(?:中断|停止|取消)')
-_ASK=_pattern(r'would you like to (?:run|allow|proceed|make|apply|grant)|do you want to (?:run|allow|proceed|make|apply|trust|continue)|(?:waiting for|requires?) (?:your )?(?:approval|permission|confirmation)|enter to (?:select|confirm)|esc to (?:deny|decline|reject)|(?:等待|需要)(?:你|用户)?(?:授权|批准|选择|确认)|请选择(?:一个|操作)|是否允许')
+_CLAUDE_SPINNER=_pattern(r'^[·✴✺*][\ufe0e\ufe0f]?\s*[\w’\' -]{1,48}ing(?:\s+[\w’\' -]{1,48})?(?:…|\.{3})(?:\s|\(|$)')
+_ASK=_pattern(r'would you like to (?:run|allow|proceed|make|apply|grant)|do you want to (?:run|allow|proceed|make|apply|trust|continue|create|edit|overwrite|use|fetch)|(?:waiting for|requires?) (?:your )?(?:approval|permission|confirmation)|enter to (?:select|confirm|submit (?:answer|all))|space to toggle|tab to amend|esc to (?:deny|decline|reject)|(?:等待|需要)(?:你|用户)?(?:授权|批准|选择|确认)|请选择(?:一个|操作)|是否允许')
 _BLOCKED=_pattern(r'^(?:[!⚠⎿✗●•■⛔]\s*)?(?:interrupted\b|conversation interrupted|turn aborted|operation cancel+ed|error:|api error|connection error|request failed|you.ve hit your (?:limit|usage)|rate limit reached|not logged in|failed to (?:connect|stream)|已中断|已取消|请求失败|任务失败|连接失败|出错了)')
 _BG=_pattern(r'\b(?:[1-9]\d*\s+(?:background (?:terminal|task|job|process|shell)|shell)s?(?:\s+still running)?|[1-9]\d*\s+(?:agent|task|job|process|terminal)s?\s+(?:still )?(?:running|active)|[1-9]\d*\s+(?:active|running)\s+(?:agent|task|job)s?|(?:shell|process|task|job|agent)s?\s+still running)\b|[1-9]\d*\s*个?(?:后台任务|后台终端|进程仍在运行)')
 _PENDING=_pattern(r'还没(?:有)?(?:跑完|结束|完成|做完|通过)|尚未(?:完成|结束|通过)|未全部完成|未完成|(?:任务|训练|实验|测试|进程|作业|脚本|评估|命令|评测|任务队列|run).{0,12}(?:仍在|还在|正在|继续)(?:正常)?(?:跑|运行|执行|训练|排队|处理|评估|进行)|(?:正在|仍在|还在|继续)(?:后台)?(?:等待|运行|训练|监控|监督|执行|跑|排队|跟进|观察|盯)|(?:已|转到|在|放到)后台(?:启动|执行|跑|运行)|(?:我会|我将|接下来|下一步我|等它|跑完后|结束后|有结果).{0,15}(?:继续|等|检查|再|会|监控|盯|执行|汇报|反馈|测试)|\b(?:still (?:running|working|in progress|pending)|not (?:yet )?(?:done|finished|complete)|running in (?:the )?background|in progress|i.ll (?:keep|continue|wait|monitor)|waiting for (?:the )?(?:job|tests?|run|training))\b')
@@ -548,6 +1481,8 @@ def task_signals(kind,screen,native=''):
     # A decorated "── Worked for ... ──" divider can precede another tool call.
     # Only an undecorated closing footer immediately before the composer counts.
     active=any(_BUSY.search(s) for s in tail[-6:]) or native in ('running','busy','working','processing','active')
+    if kind=='Claude' and not active:
+        active=any(_CLAUDE_SPINNER.match(s) and (not s.startswith('*') or '(' in s) for s in tail[-6:])
     approval=native in ('waiting_for_permission','waiting_for_input','needs_input','awaiting_approval') or any(_ASK.search(s) for s in tail[-7:])
     background=any(_BG.search(s) for s in controls+[end])
     failure=any(_BLOCKED.search(s) for s in body[-3:])
@@ -669,7 +1604,8 @@ def activity_identity(p,kind):
     return (pg,start),native
 
 class PaneMonitor:
-    def __init__(self):
+    def __init__(self,window=0):
+        self.window=window
         self.items={}
         self.lock=threading.Lock()
         self.wake=threading.Event()
@@ -713,7 +1649,7 @@ class PaneMonitor:
                 if getattr(tracker,'reported',None)!=state:
                     with self.lock:
                         if self.items.get(spec['token'],(None,None))[1] is not tracker:continue
-                    try:emit(dict(id=0,task=dict(key=spec['key'],state=state)))
+                    try:emit(dict(id=self.window,task=dict(key=spec['key'],state=state)))
                     except (BrokenPipeError,EOFError):return
                     tracker.reported=state
             self.wake.wait(2 if items else None)
@@ -722,8 +1658,8 @@ class PaneMonitor:
         self.wake.set()
         if self.thread:self.thread.join(timeout=1)
 
-monitor=PaneMonitor()
-
+def submitted(q):
+    for monitor in list(monitors.values()): monitor.submit(q)
 
 # Installation is opt-in per SSH connection. Nothing runs or changes on discovery, and sudo is never used:
 # root gets the system package, everyone else one official static binary in ~/.local/bin.
@@ -1033,38 +1969,53 @@ def manage(q):
     return True
 
 def rpc(q):
-    global observer
     op = q['op']
-    if op=='monitor': return monitor.register(q)
+    if op=='hello': return hello()
+    if op=='leave': return leave(window(q))
+    if op=='monitor':
+        key=window(q)
+        if key not in monitors: monitors[key]=PaneMonitor(key)
+        return monitors[key].register(q)
     if op=='manage':return manage(q)
     if op=='list': return panes()
     if op=='shell': return add_shell(q)
     if op=='watch':
-        stop_view()
+        key=window(q)
+        stop_view(key)
         check(q)
-        observer=TerminalView(q)
+        observers[key]=TerminalView(q)
         return True
     if op=='unwatch':
-        if observer and observer.request['stream']==q['stream']: stop_view()
+        key=window(q)
+        if key in observers and observers[key].request['stream']==q['stream']: stop_view(key)
         return True
+    if op=='scrollback':return scrollback(q)
+    if op=='wheel':return terminal_wheel(q)
     if op=='input':
         value=terminal_input(q)
-        if '\r' in q['data']:monitor.submit(q)
+        if '\r' in q['data']:submitted(q)
         return value
     if op=='snapshot': return snapshot(q)
+    if op=='transcript': return transcript(q)
     if op=='command': return edit_command(q)
+    if op=='menu-key':
+        sent=menu_key(q)
+        if sent and q.get('key')=='Enter':submitted(q)
+        return sent
     if op=='send':
         value=send_text(q)
-        if q.get('submit'):monitor.submit(q)
+        if q.get('submit'):submitted(q)
         return value
     if op=='key':
         if q['key'] not in KEYS: raise ValueError(tr('不支持的按键','Unsupported key.'))
+        if q['key']=='Enter':typing_done(q['pane'])
         p=check(q,True)
         run('send-keys','-t',p['id'],q['key'])
-        if q['key']=='Enter':monitor.submit(q)
+        if q['key']=='Enter':submitted(q)
         return True
     if op=='files': return listing(q)
     if op=='file-change': return change_file(q)
+    if op=='handoff': return handoff(q)
     if op=='preview': return preview_file(q)
     if op=='create':
         name = q['name'].strip()
@@ -1073,20 +2024,23 @@ def rpc(q):
         cwd = resolve(q['path'] or HOME)
         if not os.path.isdir(cwd): raise ValueError(tr('工作目录不存在','The working directory does not exist.'))
         args=['-s',name,'-c',cwd,'-x','150','-y','42']
-        if launch!='bash': args.append(launch_command(launch))
+        if launch!='bash': args.append(launch_command(launch,q.get('first')))
         return new_session(*args)
     return transfer(q)
 
 def shutdown(*args):
     raise SystemExit()
 
-def serve():
+def hello():
     # A tmux problem must not take down file access and the cluster dashboard.
     notice=''
     try: current=panes()
     except Exception as error: current,notice=[],str(error)[:300]
-    emit(dict(ready=True, host=MACHINE, home=HOME, panes=current, sampledAt=int(time.time()),tmux=HAS_TMUX,
-              setup=None if HAS_TMUX else offer_install(),slurm=HAS_SLURM,notice=notice))
+    return dict(host=MACHINE, home=HOME, panes=current, sampledAt=int(time.time()),tmux=HAS_TMUX,
+                setup=None if HAS_TMUX else setup_offer or offer_install(),slurm=HAS_SLURM,notice=notice)
+
+def serve():
+    emit(dict(ready=True,**hello()))
     for line in sys.stdin.buffer:
         q = {}
         try:
@@ -1096,6 +2050,9 @@ def serve():
                 continue
             if q.get('op')=='slurm':
                 schedule_snapshot(q)
+                continue
+            if q.get('op')=='handoff' and q.get('action') in SLOW:
+                schedule_handoff(q)
                 continue
             value = rpc(q)
             emit(dict(id=q['id'],ok=True,value=value))
@@ -1110,6 +2067,5 @@ if __name__=='__main__':
     try:
         serve()
     finally:
-        monitor.stop()
-        stop_view()
+        for key in set(observers)|set(monitors): leave(key)
         for key in list(uploads)+list(downloads): cancel(key)

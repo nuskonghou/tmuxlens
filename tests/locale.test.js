@@ -30,9 +30,10 @@ function boot(storage, language) {
     body:{querySelectorAll:()=>elements}, querySelectorAll:()=>buttons};
   const sent = [];
   const context = {document, navigator:{language}, Node:{TEXT_NODE:3}, localStorage:storage,
-    window:{chrome:{webview:{postMessage:message=>sent.push(message.lang)}}}};
+    window:{chrome:{webview:{postMessage:message=>sent.push(message.lang)}},
+      addEventListener:(type,f)=>{if(type==='storage')context.changed=k=>f({key:k,newValue:storage.getItem(k)})}}};
   const ui = runInNewContext(script + '\nI18n',context);
-  return {ui, texts, attrs, sent, start, buttons, document};
+  return {ui, texts, attrs, sent, start, buttons, document, changed:context.changed};
 }
 function prefs(initial) {
   const values = new Map(initial);
@@ -73,4 +74,16 @@ test('the language switch works when storage is unavailable', () => {
   const {ui, buttons}=boot({},'zh-CN');
   buttons[1].onclick();
   assert.equal(ui.en,true);
+});
+test('a language change in one window reaches the others', () => {
+  const storage=prefs();
+  const first=boot(storage,'zh-CN'), second=boot(storage,'zh-CN');
+  let updates=0; second.ui.onChange(()=>updates++);
+  first.buttons[1].onclick();
+  second.changed('panedesk.zoom');
+  assert.equal(second.ui.en,false);
+  second.changed(key);
+  assert.equal(second.ui.en,true);
+  assert.equal(second.document.documentElement.lang,'en');
+  assert.equal(updates,1);
 });

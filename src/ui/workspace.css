@@ -1,6 +1,9 @@
-#start{overflow:auto;padding:38px 20px 65px;grid-template-columns:minmax(0,1fr);align-items:safe center}
+/* Start screen and saved connections */
+#start{height:100vh;display:grid;place-items:center;background:radial-gradient(ellipse at 9% 0,#dfefe7,transparent 48%),radial-gradient(ellipse at 100% 100%,#e1edea,transparent 43%),#f8faf9;overflow:auto;padding:38px 20px 65px;grid-template-columns:minmax(0,1fr);align-items:safe center}
 .landing{width:min(708px,100%);padding:0}
-.landing .brand{margin-bottom:28px;flex-wrap:wrap}
+.landing .logo{width:44px;height:44px}
+.landing p{font-size:15px}
+.landing .brand{font-size:24px;margin-bottom:28px;flex-wrap:wrap}
 #language{display:flex;align-items:center;gap:2px;margin-left:auto;padding:3px 3px 5px;clip-path:var(--step);
   background:#dcece4;box-shadow:inset 0 -2px #b6d4c6}
 #language button{transition:none;border-radius:0;padding:6px 12px;min-height:31px;font:600 13px/1.4 var(--mono);letter-spacing:0;color:#365e50;
@@ -15,7 +18,7 @@
   #language,#language button{clip-path:none}
   #language button[aria-pressed=true]{outline:2px solid Highlight;outline-offset:-3px}
 }
-.landing h1{font-size:29px;letter-spacing:-.5px}
+.landing h1{font-size:29px;font-weight:650;margin-bottom:10px;letter-spacing:-.5px}
 #quickHost{display:flex;gap:11px;align-items:center;margin:25px 0 30px;padding:8px 8px 8px 17px;background:white;border:1px solid #cdded7;box-shadow:0 5px 18px #143e2609;border-radius:13px}
 #quickHost svg{color:#4b7266}
 #quickHost input{flex:1;font:15px var(--mono);outline:none}
@@ -26,14 +29,32 @@
 .savedRow,.sectionTitle{justify-content:space-between}
 .savedRow b{font-size:14px;color:#425f55}
 .savedRow button,.sectionTitle button{font-size:13px;color:var(--green)}
-.hostCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:9px -4px 13px;padding:4px 4px 8px;max-height:34vh;gap:13px}
-.hostCard{min-width:0;padding:17px 20px;gap:3px}
-.hostCard .hostIcon{margin-bottom:8px}
+.hostCards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:9px -4px 13px;padding:4px 4px 8px;max-height:max(34vh,170px);gap:13px}
+.hostCard{min-width:0;position:relative;flex-flow:column;align-items:start;padding:17px 20px;gap:3px;border:1px solid #d8e4df;background:white;box-shadow:0 3px 7px #13352d05;border-radius:16px;transition:all .15s}
+.hostCard:hover,.hostCard.connecting{border-color:#75ae9d;background:white;transform:translateY(-2px);box-shadow:0 9px 22px #395b5210}
+.hostCard.connecting{opacity:1}
+.hostCard b{font-size:21px;letter-spacing:-.35px}
+.hostCard .sub{font:12px var(--mono);color:#66736e}
+.hostIcon{display:grid;place-items:center;width:39px;height:39px;color:hsl(var(--hue) 58% 28%);background:hsl(var(--hue) 45% 93%);margin-bottom:8px;border-radius:11px}
+.hostIcon svg{width:22px;height:22px}
+.arrow{position:absolute;right:21px;top:29px;color:#61726d}
+.arrow svg{width:20px;height:20px}
+/* Three or more servers get lower cards, so that all of them stay in view. */
+.hostCards.many{gap:10px}
+.many .hostCard{display:grid;grid-template-columns:auto minmax(0,1fr);padding:11px 14px;text-align:left;gap:1px 12px}
+.many .hostIcon{grid-row:span 2;margin:0}
+.many .arrow{display:none}
+.many .hostCard b{font-size:17px}
+.credits{display:flex;position:fixed;bottom:18px;left:25px;right:15px;align-items:center;gap:6px;font-size:12px;color:#70837c}
+#author{margin-left:auto}
+#author span{display:flex}
+.credits svg{width:14px;height:14px}
+#both{margin-top:22px;border-color:#cadcd4;color:#145844;background:#ffffffaa;padding:10px 16px}
+#both:hover{background:#ecf4f0}
 .hostCard .sub,.hostCard b,.connectionRow small,.clusterLabel,.clusterBar span,.clusterHead h2,.clusterHead p,.managePath,.chooseProfile b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.hostCard .sub{font-size:12px}
 .emptyHost{grid-column:1/-1;padding:24px;border:1px dashed #c2d8cc;text-align:center;border-radius:12px}
-#connections,#tmuxTools,#resourceDetail{width:min(525px,90vw);max-height:88vh;overflow:auto;scrollbar-width:thin}
-#profiles{max-height:25vh;margin-bottom:14px}
+#connections,#tmuxTools,#resourceDetail{width:min(525px,90vw);max-height:92vh;overflow:auto;scrollbar-width:thin}
+#profiles{max-height:max(25vh,226px);margin-bottom:14px}
 .connectionRow{padding:5px 0;gap:4px;border-bottom:1px solid #eef2ef}
 .connectionRow button{font-size:13px}
 .chooseProfile{align-items:flex-start;flex-direction:column;flex:1;min-width:0;gap:3px}
@@ -49,6 +70,214 @@
 #menuRows{position:relative;max-height:min(28vh,268px);padding:5px;font:13px/1.65 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text}
 #menuRows div{padding-inline:8px;border-radius:5px}
 #menuRows .selected{background:#d8eee3;color:#084b36;font-weight:600}
+#agentMenu.picker{position:absolute;z-index:3;bottom:calc(100% - 5px);left:clamp(15px,3vw,46px);width:min(480px,calc(100% - 2 * clamp(15px,3vw,46px)));background:white;box-shadow:0 8px 32px #1436291a}
+#agentMenu.picker .bar{background:#f5f9f7;padding:4px 10px}
+#agentMenu.picker #menuConfirm{background:none;color:var(--green)}
+#agentMenu.picker #menuConfirm:hover{background:var(--hover)}
+#agentMenu.picker #menuRows{max-height:min(33vh,226px);overscroll-behavior:contain;white-space:normal}
+#menuRows .suggestion{display:grid;grid-template-columns:minmax(125px,36%) 1fr 18px;width:100%;align-items:center;text-align:left;gap:8px;min-height:36px;padding:5px 10px}
+#menuRows .suggestion>*{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+#menuRows .suggestion span{font:13px var(--sans);color:#5b726a}
+#menuRows .suggestion.selected:after{content:"⇥";font-size:16px}
+#menuRows .suggestion:hover{background:var(--hover)}
+#menuRows .noCommand{padding:9px;font:13px var(--sans);color:var(--muted)}
+#modelButton{font-size:13px;font-weight:550;color:var(--green);padding:6px 8px;gap:4px;flex:none}
+#modelButton span:first-child{max-width:clamp(84px,18vw,220px);overflow:hidden;text-overflow:ellipsis}
+#modelButton[aria-expanded=true]{background:var(--pale)}
+#modelButton svg{width:14px;height:14px;transform:rotate(90deg)}
+#modelButton[aria-expanded=true] svg{transform:rotate(-90deg)}
+#modelButton.waiting{background:#ffedc9;color:#8a4f0c;box-shadow:inset 0 -2px #efc983}
+#modelPanel{margin-top:8px}
+#modelPanel:not([hidden])+#hint{display:none}
+#bottom:has(#modelPanel:not([hidden])) #draft{max-height:12vh}
+/* Prompts share the pixel frame of the connection windows. Nested stepped
+   shapes draw the outline, because clip-path also cuts off a normal border. */
+.choiceBox{--tint:#e5f6ec;--line:#0f4a3b;--accent:#0b6a50;
+  background:white;display:flex;flex-direction:column;min-height:0;outline:none}
+.choiceBox.approval{--tint:#fff1d3;--line:#6a3c0c;--accent:#8a4f0c}
+#modelPanel .choiceBox{max-height:min(390px,44vh);border:1px solid #cbded5;border-radius:13px;overflow:hidden}
+.promptOverlay{position:absolute;inset:0;z-index:3;display:flex;align-items:center;justify-content:center;padding:16px;background:#0c2a215c}
+.promptOverlay::before{content:"";position:absolute;inset:0;pointer-events:none;
+  background:conic-gradient(#0c2a2126 25%,transparent 0 50%,#0c2a2126 0 75%,transparent 0) 0 0/8px 8px}
+.promptOverlay .choiceBox{position:relative;width:min(560px,100%);max-height:min(100%,690px);clip-path:var(--step);
+  background:var(--line);padding:4px 4px 8px}
+.promptOverlay .choiceBox>*{position:relative;background:white}
+.promptOverlay .choiceBox>:first-child{clip-path:polygon(0 8px,4px 8px,4px 4px,8px 4px,8px 0,calc(100% - 8px) 0,calc(100% - 8px) 4px,calc(100% - 4px) 4px,calc(100% - 4px) 8px,100% 8px,100% 100%,0 100%)}
+.promptOverlay .choiceBox>:last-child{clip-path:polygon(0 0,100% 0,100% calc(100% - 8px),calc(100% - 4px) calc(100% - 8px),calc(100% - 4px) calc(100% - 4px),calc(100% - 8px) calc(100% - 4px),calc(100% - 8px) 100%,8px 100%,8px calc(100% - 4px),4px calc(100% - 4px),4px calc(100% - 8px),0 calc(100% - 8px))}
+.choiceHeading{display:flex;align-items:center;gap:10px;padding:7px 12px;flex:none}
+.choiceHeading>.icon{align-self:flex-start;flex:none}
+.choiceTitle{flex:1;min-width:0;display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}
+.choiceTitle b{font-size:15px;letter-spacing:.2px;order:-1}
+.choiceTitle small{font-size:12px;color:var(--muted)}
+.promptOverlay .choiceHeading{background:var(--tint);padding:8px 8px 6px 14px;border-bottom:4px solid var(--line)}
+.promptOverlay .choiceHeading .mascot{--size:68px;margin-block:-2px}
+.promptOverlay .choiceTitle{flex-direction:column;gap:2px;position:relative;background:white;padding:7px 14px 9px;margin:4px 6px 6px;
+  clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.promptOverlay .choiceTitle b{order:0;font-size:17px;color:#18352d}
+.promptOverlay .choiceTitle small{color:var(--accent);font-weight:600}
+/* The tail of the speech bubble points at the mascot. */
+.promptOverlay .choiceHeading::after{content:"";position:absolute;left:86px;top:calc(50% - 4px);width:12px;height:12px;background:white;
+  clip-path:polygon(0 4px,4px 4px,4px 0,100% 0,100% 100%,4px 100%,4px 8px,0 8px)}
+.choiceTabs{display:flex;align-items:center;gap:6px;padding:10px 14px 2px;flex:none}
+.promptOverlay .choiceTabs{overflow-x:auto}
+.choiceChip{flex:none;padding:4px 11px 6px;font:600 12px/1.5 var(--sans);color:#365e50;background:#e3efe9;border-radius:0;box-shadow:inset 0 -2px #bcd6ca;
+  clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.choiceChip:hover{background:#d3e7dd}
+.choiceChip[aria-current=true]{background:#087153;color:white;box-shadow:inset 0 -2px #054937;opacity:1}
+.choiceChip.done::after{content:"✓"}
+.choiceCount{font:600 13px var(--mono);color:#365e50;padding:0 4px}
+.choiceContext{padding:11px 15px 10px;white-space:pre-wrap;overflow-wrap:anywhere;-webkit-user-select:text;user-select:text;line-height:1.6;max-height:32vh;flex:0 1 auto}
+#modelPanel .choiceContext{font-size:13px;color:#52655f;max-height:14vh;padding-top:0}
+.promptOverlay .choiceContext>div:not(.choiceCommand):last-child{font-weight:600}
+.choiceContext div+div{margin-top:7px}
+.choiceCommand{background:#f1f5f3;color:#25473b;border-left:4px solid #9cc6b3;padding:8px 11px;font:13px/1.6 var(--mono)}
+.approval .choiceCommand{background:#fdf7ea;border-color:#ecc27c;color:#4a3514}
+.agentOptions{padding:4px 8px 8px;position:relative;overscroll-behavior:contain;min-height:min(52px,10vh);flex:0 1 auto}
+.agentOption{width:100%;justify-content:flex-start;padding:9px 10px;gap:11px;text-align:left;white-space:normal;line-height:1.45;overflow-wrap:anywhere;border-radius:0}
+.agentOption+.agentOption{margin-top:3px}
+.agentOption.selected{background:#e1f3eb;color:#095c46;box-shadow:inset 4px 0 #0b7a5b}
+.approval .agentOption.selected{background:#fff3da;color:#6a3c0c;box-shadow:inset 4px 0 #d98a1f}
+.multiple .agentOption.checked b{color:#0a6a4f}
+/* Pixel radio button, checkbox and tick. */
+.choiceRadio,.choiceCheck{display:grid;place-items:center;flex:none;width:18px;height:18px;background:#7f9c91;align-self:flex-start;margin-top:1px;
+  clip-path:polygon(0 4px,2px 4px,2px 2px,4px 2px,4px 0,14px 0,14px 2px,16px 2px,16px 4px,18px 4px,18px 14px,16px 14px,16px 16px,14px 16px,14px 18px,4px 18px,4px 16px,2px 16px,2px 14px,0 14px)}
+.choiceCheck{clip-path:polygon(0 2px,2px 2px,2px 0,16px 0,16px 2px,18px 2px,18px 16px,16px 16px,16px 18px,2px 18px,2px 16px,0 16px)}
+.choiceRadio::before,.choiceCheck::before{content:"";grid-area:1/1;width:14px;height:14px;background:white;clip-path:inherit}
+.choiceRadio::before{clip-path:polygon(0 2px,2px 2px,2px 0,12px 0,12px 2px,14px 2px,14px 12px,12px 12px,12px 14px,2px 14px,2px 12px,0 12px)}
+.choiceCheck::before{clip-path:none}
+.selected .choiceRadio,.checked .choiceCheck{background:#0b7a5b}
+.approval .selected .choiceRadio{background:#d98a1f}
+.selected .choiceRadio::after{content:"";grid-area:1/1;z-index:1;width:8px;height:8px;background:currentColor;color:#0b7a5b;
+  clip-path:polygon(0 2px,2px 2px,2px 0,6px 0,6px 2px,8px 2px,8px 6px,6px 6px,6px 8px,2px 8px,2px 6px,0 6px)}
+.approval .selected .choiceRadio::after{color:#d98a1f}
+.checked .choiceCheck::before{background:#0b7a5b}
+.checked .choiceCheck::after{content:"";grid-area:1/1;z-index:1;width:12px;height:10px;background:white;
+  clip-path:polygon(10px 0,12px 0,12px 4px,10px 4px,10px 6px,8px 6px,8px 8px,6px 8px,6px 10px,4px 10px,4px 8px,2px 8px,2px 6px,0 6px,0 4px,2px 4px,2px 6px,4px 6px,4px 8px,6px 8px,6px 4px,8px 4px,8px 2px,10px 2px)}
+.choiceTextLine{min-width:0;display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 12px}
+.choiceTextLine b{font-weight:600;white-space:pre-wrap}
+.choiceTextLine small{color:#557369;white-space:pre-wrap;font:13px/1.5 var(--sans)}
+.promptOverlay .choiceTextLine{flex-direction:column}
+.choiceField{display:flex;align-items:center;cursor:text}
+.choiceField .choiceRadio,.choiceField .choiceCheck{align-self:center;margin:0}
+.choiceBox :is(input,textarea){flex:1;min-width:0;width:100%;padding:7px 10px;font:14px var(--sans);background:#f6faf8;border:0;border-radius:0;box-shadow:inset 0 0 0 2px #c5dbd1;outline:none}
+.choiceBox :is(input,textarea):focus{background:white;box-shadow:inset 0 0 0 2px #0b7a5b}
+.approval input:focus{box-shadow:inset 0 0 0 2px #d98a1f}
+/* Claude's effort scale as five growing bars. */
+.scale{display:flex;gap:6px;align-items:stretch}
+.scale .agentOption{flex:1 1 0;min-width:0;flex-direction:column;justify-content:flex-end;align-items:center;margin:0;padding:8px 4px;gap:6px}
+.scale .agentOption.selected{box-shadow:inset 0 -4px #0b7a5b}
+.scale .choiceTextLine{flex-direction:column;align-items:center;gap:0}
+.choiceLevel{width:28px;height:calc(8px + 36px*var(--level));background:repeating-linear-gradient(0deg,#a9c9bb 0 6px,transparent 6px 8px)}
+.scale .selected .choiceLevel{background:repeating-linear-gradient(0deg,#e45818 0 6px,transparent 6px 8px)}
+.choiceExtra{padding:2px 12px 9px;flex:none}
+.choiceExtra>*+*{margin-top:6px}
+.choiceNote{display:flex}
+.choiceMore,.choiceEffort{display:flex;align-items:center;gap:7px;font-size:13px;color:#375749}
+.choiceEffort b{min-width:128px;text-align:center;font-weight:600;color:#0b6a50}
+.choiceEffort{flex-wrap:wrap}
+.choiceEffort small{flex:1 1 100%;color:#8a4f0c;font:12px/1.5 var(--sans)}
+.choiceEffort small:empty{display:none}
+.choiceStep{width:32px;height:28px;padding:0 0 2px;display:grid;place-items:center}
+.choiceStep::before{content:"";width:8px;height:14px;background:currentColor;clip-path:polygon(0 0,2px 0,2px 2px,4px 2px,4px 4px,6px 4px,6px 6px,8px 6px,8px 8px,6px 8px,6px 10px,4px 10px,4px 12px,2px 12px,2px 14px,0 14px)}
+.choiceStep.down::before{transform:scaleX(-1)}
+.choiceToggle small{color:#557369;font:13px var(--sans)}
+.choiceFooter{display:flex;align-items:center;flex:none;border-top:1px solid var(--edge);font-size:13px;padding:8px 12px;gap:6px}
+.promptOverlay .choiceFooter{border-top:4px solid #edf4f0;padding:9px 12px 11px}
+.choiceFooter .primary,.choiceFooter .outline{padding:6px 14px}
+.promptOverlay .choiceFooter .primary{clip-path:var(--step);border:0;border-radius:0;font-weight:600;padding:9px 20px 11px;background:#087153;color:white;box-shadow:inset 0 -3px #054937,inset 0 2px #22926f}
+.promptOverlay .choiceFooter .primary:hover{background:#075d46}
+.promptOverlay .choiceFooter .primary:active{transform:translateY(2px)}
+.promptOverlay .choiceFooter .primary:focus-visible{outline:2px solid #ffcf70;outline-offset:-5px}
+.promptOverlay .approval .choiceFooter .primary{background:#c96f10;box-shadow:inset 0 -3px #8f4a06,inset 0 2px #eaa24d}
+.promptOverlay .approval .choiceFooter .primary:hover{background:#b3610b}
+.choiceHelp{color:var(--muted);font-size:12px;line-height:1.45;min-width:0}
+/* The handoff adds chips to pick from, a field, file sizes, the document and the road between two servers. */
+#handoffOverlay .choiceBox{width:min(620px,100%);max-height:min(100%,760px)}
+#handoffOverlay .choiceTitle b{font-size:18px}
+#handoffOverlay :is(.agentOption,.choiceContext,.choiceFooter button,input,textarea){font-size:15px}
+#handoffOverlay .choiceTextLine small{font-size:14px}
+#handoffOverlay :is(.choiceTitle small,.choiceChip,.choiceHelp){font-size:13px}
+#handoffOverlay textarea{display:block;resize:none;line-height:1.5;min-height:59px;max-height:clamp(37px,50vh - 280px,92px);field-sizing:content;scrollbar-width:thin}
+.handoffPick{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:14px;color:#375749}
+.handoffPick:has(textarea){flex-wrap:nowrap}
+.choiceExtra:has(textarea) .handoffPick>span{min-width:68px}
+.handoffDoc+.choiceExtra textarea{min-height:0!important}
+.handoffPick>span{flex:none;min-width:42px}
+.handoffSize{margin-left:auto;padding-left:12px;flex:none;font:13px var(--mono);color:#0b7a5b}
+.handoffTotal{font-weight:600;color:#0b7a5b}
+.handoffTag{display:inline-block;margin-left:8px;padding:0 6px 1px;font:600 12px/1.6 var(--sans);color:#557369;background:#eaf1ee}
+.handoffTag.must{color:white;background:#e45818}
+.handoffField{padding:8px 15px 12px}
+.handoffNote{font-size:14px;color:#557369;line-height:1.55;overflow-wrap:anywhere}
+.handoffField .handoffNote{margin-top:8px;min-height:1.55em}
+.handoffNote.bad{color:#a0392d}
+.handoffNote:empty{display:none}
+.handoffHead>svg{width:16px;height:16px;flex:none;align-self:flex-start;margin:2px 1px;color:#557369}
+.handoffHead[aria-expanded=true]>svg{transform:rotate(90deg)}
+.handoffInner{padding-left:32px}
+.handoffCode{flex:none;align-self:flex-start;padding:2px 7px 3px;font:13px/1.4 var(--mono);color:#365e50;background:#e3efe9}
+.selected .handoffCode{background:white}
+.handoffDrop{margin-top:3px;background:#f6faf8;box-shadow:inset 0 0 0 2px #c5dbd1}
+.handoffDrop>small{display:block;padding:7px 11px 2px;color:#557369;font-size:13px;overflow-wrap:anywhere}
+.choiceExtra .handoffDrop:not([hidden])~.handoffNote{display:none}
+#handoffOverlay .choiceContext:has(+.agentOptions:not([hidden])){flex:none}
+/* The popup keeps its size while folders are listed. In the first list they take the free space, */
+/* in the other one the recommended files give way. */
+#handoffOverlay .choiceBox:has(.handoffDrop){height:min(100%,560px)}
+#handoffOverlay .choiceBox:has(.choiceExtra .handoffDrop){height:min(100%,680px)}
+.choiceBox:has(.handoffDrop)>.agentOptions{flex:1 1 0}
+.handoffField:has(.handoffDrop),.handoffField .handoffDrop{flex:1;min-height:0;display:flex;flex-direction:column}
+.handoffField>input{flex:none!important}
+.handoffPaths{position:relative;flex:1;min-height:0;padding:3px 4px 5px;overscroll-behavior:contain}
+.choiceExtra .handoffPaths{height:clamp(66px,100vh - 490px,166px)}
+.handoffPath{width:100%;justify-content:flex-start;gap:9px;padding:5px 8px;text-align:left;font-size:14px;border-radius:0}
+.handoffPath>svg{width:16px;height:16px;flex:none;color:#0b7a5b}
+.handoffPath>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.handoffPath>small{margin-left:auto;padding-left:12px;flex:none;color:#557369;font-size:13px}
+.handoffPath:hover{background:#e9f4ef}
+.handoffPath.selected{background:#d3e7dd;color:#095c46}
+.handoffSum{display:grid;grid-template-columns:auto minmax(0,1fr);gap:3px 14px;margin:0;font-size:14px;white-space:normal}
+.choiceContext:has(.handoffSum){flex:none}
+.handoffSum dt{color:#557369}
+.handoffSum dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+.promptOverlay .handoffDoc{min-height:min(150px,13vh,max(46px,100vh - 510px));padding:14px 18px;font-size:15px;border-block:4px solid #edf4f0;overscroll-behavior:contain;-webkit-user-select:text;user-select:text}
+.handoffDoc+.choiceExtra{padding-top:10px}
+.handoffScene,.handoffSides{margin-inline:auto;max-width:100%}
+.handoffSides{display:flex;justify-content:space-between;width:420px;padding:2px 34px 0;font-size:13px;color:#18352d}
+.handoffSides b{max-width:44%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* A pixel bar that fills block by block. */
+.handoffMeter{height:22px;padding:4px;background:#0f4a3b;clip-path:polygon(0 4px,4px 4px,4px 0,calc(100% - 4px) 0,calc(100% - 4px) 4px,100% 4px,100% calc(100% - 4px),calc(100% - 4px) calc(100% - 4px),calc(100% - 4px) 100%,4px 100%,4px calc(100% - 4px),0 calc(100% - 4px))}
+.handoffMeter i{display:block;height:100%;min-width:12px;background:repeating-linear-gradient(90deg,#5fd3a5 0 10px,transparent 10px 12px)}
+.choiceBox[aria-busy=true] :is(.agentOptions,.choiceExtra){opacity:.8}
+@media(prefers-reduced-motion:no-preference){
+  .promptOverlay:not([hidden]) .choiceBox{animation:choicePop .28s steps(5,end)}
+  .promptOverlay:not([hidden]) .choiceHeading .mascot{animation:choiceNod 2.4s steps(2,end) infinite}
+  :is(#modelButton,#handoff).waiting{animation:choiceWait 1.2s steps(2,end) infinite}
+}
+@keyframes choicePop{0%{transform:translateY(20px) scale(.88);opacity:0}70%{transform:translateY(-6px) scale(1.02);opacity:1}100%{transform:none}}
+@keyframes choiceNod{0%,60%,100%{transform:none}80%{transform:translateY(-4px)}}
+@keyframes choiceWait{50%{background:#ffdc9b}}
+@media(max-height:760px){
+  .promptOverlay{padding:8px}
+  .promptOverlay .choiceHeading .mascot{--size:52px}
+  .promptOverlay .choiceHeading{padding-block:3px}
+  .promptOverlay .choiceHeading::after{left:70px}
+  .choiceContext{max-height:24vh}
+}
+@media(forced-colors:active){
+  .promptOverlay .choiceBox{clip-path:none;border:2px solid ButtonText}
+  .agentOption.selected,.choiceChip[aria-current=true]{outline:2px solid Highlight;outline-offset:-2px}
+  .choiceRadio,.choiceCheck,.choiceLevel{clip-path:none;border:1px solid ButtonText;forced-color-adjust:none}
+}@media(max-height:620px){
+  #stage:has(#modelPanel:not([hidden])) #jumpWrap{display:none}
+  #bottom:has(#modelPanel:not([hidden])) #keys{display:none}
+  #bottom:has(#modelPanel:not([hidden])) #draft{min-height:28px;max-height:7vh}
+  #modelPanel .choiceBox{max-height:42vh}
+  #modelPanel .choiceHeading,#modelPanel .choiceFooter{padding-block:3px}
+  .agentOption{padding-block:7px}
+  #handoffOverlay .choiceBox{overflow-y:auto;scrollbar-width:thin}
+  #handoffOverlay .choiceFooter{position:sticky;bottom:-8px;z-index:1}
+}
 #fileTools{width:min(440px,94vw);min-width:0}
 .fileTarget{background:var(--side);padding:10px 12px;border-radius:8px;font:13px/1.5 var(--mono);overflow-wrap:anywhere;white-space:pre-wrap;user-select:text;-webkit-user-select:text}
 #fileTools .note:not(:empty),#fileTools label{margin-top:12px}
@@ -64,10 +293,10 @@
 #profileError,.manageError,#tmuxTools .danger{color:#af4636;font-size:13px}
 #profileError:not(:empty),.manageError:not(:empty){margin-top:8px}
 .hostLine{gap:5px}
-.clusterBar{flex:1;min-width:0;overflow-x:auto;scrollbar-width:thin}
+.clusterBar{flex:1;min-width:0}
 .clusterBar button{min-width:0}
-.clusterBar i{flex:none}
-.clusterBar.many button{flex:1 0 auto;max-width:134px}
+.clusterBar.many{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));max-height:132px;overflow:hidden auto;scrollbar-width:thin;scrollbar-color:#cdd7d3 transparent}
+.clusterBar.many button{justify-content:flex-start;padding-inline:9px}
 #hostTools{width:27px;flex:none}
 #overview,#manageSessions{width:100%;justify-content:flex-start;gap:9px;min-height:35px;padding-inline:9px;font-size:13px;color:#375749}
 #overview{margin-top:12px}
@@ -83,8 +312,7 @@
 .groupRow .icon{width:24px;height:27px;flex:none;margin-top:5px;opacity:.75}
 .groupRow .icon:hover{opacity:1}
 .groupRow .favorite span::before{content:"★ ";color:#bb8121}
-.clusterLabel{max-width:75px;flex-shrink:0}
-.clusterLabel.blue{color:#405f94;background:#dde8fb}
+.clusterLabel{max-width:96px;flex-shrink:0}
 #tmuxTools select,#tmuxTools input{width:100%}
 #tmuxTools .managePath{margin:10px 0 15px;font-family:var(--mono);-webkit-user-select:text;user-select:text}
 #tmuxTools .note{margin-top:13px}

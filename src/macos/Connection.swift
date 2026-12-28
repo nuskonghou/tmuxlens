@@ -148,6 +148,8 @@ final class Answers {
 
 final class Connection {
     static let variable = "TMUXLENS_ASK"
+    // The bridge splits request ids by the same number.
+    static let maxWindows = 64
     private static var serial = 0
 
     private let process = Process(), input = Pipe(), output = Pipe(), problems = Pipe()
@@ -155,11 +157,17 @@ final class Connection {
     private let drained = DispatchSemaphore(value: 0)
     private let lock = NSLock()
     private var closed = false, waiting = 0, errors = Data(), typed: [String: String] = [:]
-    private var question = 0, reply: String?, gate: DispatchSemaphore?
+    private var question = 0, reply: String?, gate: DispatchSemaphore?, silent = false
     private var prompts: DispatchSourceRead?
 
-    // These are called on the main thread.
-    var receive: (Data) -> Void = { _ in }
+    // A background retry stays quiet: it never opens a sign-in dialog unasked.
+    var quiet: Bool {
+        get { locked { silent } }
+        set { locked { silent = newValue } }
+    }
+    // These are called on the main thread. "receive" also says whether the bridge just
+    // became ready and which window the packet is for.
+    var receive: (Data, Bool, Int) -> Void = { _, _, _ in }
     var ended: (String) -> Void = { _ in }
     var ask: (Int, String, Bool) -> Void = { _, _, _ in }
 
@@ -168,8 +176,8 @@ final class Connection {
         return work()
     }
 
-    func start(_ destination: [String], quiet: Bool, answers: Answers) throws {
-        let socket = try listen(quiet, answers)
+    func start(_ destination: [String], answers: Answers) throws {
+        let socket = try listen(answers)
         process.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         // Neutralize config entries meant for interactive logins. An existing shared connection
         // (ControlPath) is still used, so a one-time code typed in Terminal is not asked for again.
@@ -223,16 +231,25 @@ final class Connection {
     private func report(_ work: @escaping (Connection) -> Void) { DispatchQueue.main.async { work(self) } }
 
     private func handle(_ line: Data, _ answers: Answers) {
-        if line.starts(with: Data("{\"ready\":true".utf8)) {
+        // Fast path for frequent frames. SSH banners and reordered JSON need a field check.
+        if line.starts(with: Data("{\"id\":".utf8)) {
+            let id = Int(String(decoding: line.dropFirst(6).prefix(18).prefix { (48...57).contains($0) }, as: UTF8.self)) ?? 0
+            report { $0.receive(line, false, id % Connection.maxWindows) }
+            return
+        }
+        guard line.first == UInt8(ascii: "{"), let packet = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              packet["id"] is Int || packet["ready"] is Bool else { return }
+        let ready = packet["ready"] as? Bool == true, id = packet["id"] as? Int ?? 0
+        if ready {
             // A mistyped password must not be reported as the reason for a later disconnect.
             answers.keep(locked { errors = Data(); return typed })
         }
-        if line.starts(with: Data("{\"ready\":".utf8)) || line.starts(with: Data("{\"id\":".utf8)) { report { $0.receive(line) } }
+        report { $0.receive(line, ready, id % Connection.maxWindows) }
     }
 
     // MARK: Questions from ssh
 
-    private func listen(_ quiet: Bool, _ answers: Answers) throws -> String {
+    private func listen(_ answers: Answers) throws -> String {
         var name = Array((NSTemporaryDirectory() + "tmuxlens-XXXXXX").utf8CString)
         guard mkdtemp(&name) != nil else { throw Failure("无法创建临时文件夹。", "Could not create a temporary folder.") }
         let folder = String(cString: name), path = folder + "/ask"
@@ -249,7 +266,7 @@ final class Connection {
             defer { close(client) }
             let prompt = String(decoding: LocalSocket.read(client), as: UTF8.self)
             // The same question twice means that the previous answer was rejected.
-            guard let answer = self?.resolve(prompt, again: !seen.insert(prompt).inserted, quiet, answers) else { return }
+            guard let answer = self?.resolve(prompt, again: !seen.insert(prompt).inserted, answers) else { return }
             LocalSocket.write(client, Data([1]) + Data(answer.utf8))
         }
         source.setCancelHandler {
@@ -262,7 +279,7 @@ final class Connection {
         return path
     }
 
-    private func resolve(_ prompt: String, again: Bool, _ quiet: Bool, _ answers: Answers) -> String? {
+    private func resolve(_ prompt: String, again: Bool, _ answers: Answers) -> String? {
         let login = matches(prompt, "password|密码") && !matches(prompt, "one-time|otp|code|token|passcode")
         let keep = login || matches(prompt, "passphrase")
         var text = answers.recall(prompt, rejected: again)

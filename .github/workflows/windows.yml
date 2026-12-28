@@ -17,15 +17,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # The app runs on .NET Framework. Only Windows PowerShell can load it for the checks.
       - name: Build and test
         if: github.ref_type != 'tag'
-        shell: pwsh
+        shell: powershell
         run: |
           .\scripts\build.ps1 -Release
           .\scripts\test.ps1 -CheckPython
       - name: Build, test and package
         if: github.ref_type == 'tag'
-        shell: pwsh
+        shell: powershell
         run: .\scripts\release.ps1 -Version $env:GITHUB_REF_NAME -CheckPython
       - name: Save portable package and checksum
         if: github.ref_type == 'tag'

@@ -1,4 +1,4 @@
-// Drives the shipping Mac window against a real SSH server, with real key presses.
+// Drives the shipping Mac windows against a real SSH server, with real key presses.
 // Built together with src/macos/Desk.swift and Connection.swift by run.sh.
 import AppKit
 import WebKit
@@ -19,15 +19,32 @@ func shell(_ command: String) -> String {
     return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-final class Robot: Desk {
+// WebKit asks the system, not the event, which buttons are down. This answers for a mouse that is not there.
+enum Mouse {
+    static var held = 0
+    static func takeOver() {
+        let answer: @convention(block) (AnyObject) -> Int = { _ in Mouse.held }
+        method_setImplementation(class_getClassMethod(NSEvent.self, NSSelectorFromString("pressedMouseButtons"))!, imp_implementationWithBlock(answer))
+    }
+}
+
+final class Robot: Workspace {
     let settings = ProcessInfo.processInfo.environment
     var place: URL?
     var count = 0
+    // The window under test, and where the pointer is on the screen.
+    var desk: Desk!
+    var window: NSWindow { desk.window }
+    var web: WKWebView { desk.web }
+    var spot = NSPoint.zero
 
-    override func choosePlace(for name: String, _ done: @escaping (URL?) -> Void) { done(place) }
+    override var pointer: NSPoint { spot }
+    override func choosePlace(for name: String, in window: NSWindow, _ done: @escaping (URL?) -> Void) { done(place) }
 
     override func applicationDidFinishLaunching(_ notification: Notification) {
         super.applicationDidFinishLaunching(notification)
+        Mouse.takeOver()
+        desk = desks[0]
         web.configuration.userContentController.addUserScript(WKUserScript(source: """
         window.problems = [];
         addEventListener('error', e => {
@@ -47,7 +64,8 @@ final class Robot: Desk {
             } catch {
                 print("FAILED: \(error)")
                 await picture("failed")
-                print("state:", (try? await js("return JSON.stringify({problems, online: current.online, error: current.error, tabs: tabs.length, toast: $('toast').textContent, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id + ': ' + d.innerText), focus: document.activeElement?.id || document.activeElement?.className, term: document.querySelector('.xterm-rows')?.innerText.trim().slice(-600)})")) ?? "unavailable")
+                _ = shell("screencapture -x '\(settings["TEST_SHOTS"]!)/failed-screen.png'")
+                print("state:", (try? await js("return JSON.stringify({problems: window.problems, moves: window.moves, online: current.online, connecting: current.connecting, error: current.error, tabs: tabs.length, toast: $('toast').textContent, dialogs: [...document.querySelectorAll('dialog[open]')].map(d => d.id + ': ' + d.innerText), focus: document.activeElement?.id || document.activeElement?.className, term: document.querySelector('.xterm-rows')?.innerText.trim().slice(-600)})")) ?? "unavailable")
                 exit(1)
             }
         }
@@ -61,9 +79,9 @@ final class Robot: Desk {
     }
     func holds(_ condition: String) async throws -> Bool { try await js("return !!(\(condition))") as? Bool == true }
     func until(_ what: String, _ condition: String, _ seconds: Double = 25) async throws {
-        let limit = Date().addingTimeInterval(seconds)
+        let start = Date(), limit = start.addingTimeInterval(seconds)
         while Date() < limit {
-            if (try? await holds(condition)) == true { print("ok  ", what); return }
+            if (try? await holds(condition)) == true { print("ok  ", what, String(format: "%.1fs", Date().timeIntervalSince(start))); return }
             try await Task.sleep(nanoseconds: 100_000_000)
         }
         throw Problem("\(what): \(condition)")
@@ -103,6 +121,24 @@ final class Robot: Desk {
         try await Task.sleep(nanoseconds: 25_000_000)
     }
     func type(_ text: String) async throws { for character in text { try await press(character) } }
+
+    // Drags with the left button from the middle of an element to a place on the page.
+    func drag(_ element: String, to end: NSPoint) async throws {
+        guard let middle = try await js("const r = \(element).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]") as? [Double] else { throw Problem("no \(element)") }
+        try await js("window.moves = []; for (const type of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) addEventListener(type, e => moves.push([type, e.buttons, Math.round(e.clientX), Math.round(e.clientY)].join(' ')), true)")
+        let start = NSPoint(x: middle[0], y: middle[1]), half = NSPoint(x: (start.x + end.x) / 2, y: (start.y + end.y) / 2)
+        for (type, at) in [(NSEvent.EventType.leftMouseDown, start), (.leftMouseDragged, half), (.leftMouseDragged, end), (.leftMouseUp, end)] {
+            // After a quick drop, the button is already up when the last move is handled.
+            Mouse.held = type == .leftMouseDown || at == half ? 1 : 0
+            NSApp.postEvent(NSEvent.mouseEvent(with: type, location: NSPoint(x: at.x, y: web.bounds.height - at.y), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                               windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: type == .leftMouseUp ? 0 : 1)!, atStart: false)
+            try await Task.sleep(nanoseconds: 150_000_000)
+        }
+    }
+    func windows(_ number: Int) async throws {
+        for _ in 0..<100 where desks.count != number { try await Task.sleep(nanoseconds: 100_000_000) }
+        try check("\(number) window(s)", desks.count == number, desks.count)
+    }
 
     let terminal = "document.querySelector('.xterm-rows').innerText.replace(/\\u00a0/g,' ')"
 
@@ -235,16 +271,105 @@ final class Robot: Desk {
         try await press("v", .command)
         try await until("a pasted screenshot is uploaded", "active.uploaded.length === 1 && /\\.png/.test(active.uploaded[0])")
 
-        // The reading view, exact punctuation, Command+Return.
-        try await js("$('read').click()")
-        try await until("the reading view is in sync", "!active.raw && !$('send').disabled")
-        try await js("$('draft').focus()")
+        // Shell panes only offer native terminal input, even after a view shortcut.
+        try await js("setMode(false); ConsolePane.focus()")
+        try check("a shell stays in Terminal", await holds("active.raw && $('modes').hidden && $('stage').hidden"))
         try await type("echo \"sent\" --ok 'x'")
-        try await until("quotes and dashes stay as typed", "$('draft').value === `echo \"sent\" --ok 'x'`")
-        try await press("\r", .command)
-        try await until("Command+Return sends", "$('draft').value === '' && $('output').innerText.includes('sent --ok x')")
-        try check("the hint names Command", await holds("$('hint').textContent.includes('⌘Enter')"))
-        await picture("reading")
+        try await until("quotes and dashes stay as typed", "\(terminal).includes(`echo \"sent\" --ok 'x'`)")
+        try await press("\r")
+        try await until("Enter sends to the shell", "\(terminal).includes('sent --ok x')")
+
+        // Scrolling up reads earlier output.
+        let shows = { (row: String) in "[...document.querySelectorAll('.xterm-rows > div')].some(r => r.textContent.trim() === '\(row)')" }
+        let first = shows("1"), last = shows("1500")
+        try await type("seq 1500\r")
+        try await until("a long output ends", last)
+        try await js("window.swipe = setInterval(() => document.querySelector('.xterm-screen').dispatchEvent(new WheelEvent('wheel', {deltaY: -120, bubbles: true, cancelable: true})), 16)")
+        try await until("scrolling up reaches the first row", "$('terminalScroll').scrollTop === 0 && \(first)")
+        try await js("clearInterval(swipe)")
+        await picture("scrollback")
+
+        // The conversation view, the model panel and a command menu, with the stand-in agent from run.sh.
+        try await type("clear; claude\r")
+        try await until("an agent opens as a conversation", "!active.raw && $('output').querySelector('.katex') && $('output').innerText.includes('质能关系') && !$('modelButton').disabled")
+        await picture("conversation")
+        try await js("$('modelButton').click()")
+        try await until("the model panel opens", "!$('modelPanel').hidden && $('modelPanel').querySelectorAll('.agentOption').length === 2")
+        await picture("models")
+        try await press("\r")
+        try await until("Enter picks the model", "$('modelPanel').hidden && $('output').innerText.includes('已选择 Default')")
+        try await press("f", .command)
+        try await type("default")
+        try await until("Command+F finds text", "/^1 \\/ \\d/.test($('findCount').textContent)")
+        try await press("\u{1b}")
+        try await until("Esc closes the search", "$('findBar').hidden")
+
+        // A command with a menu is finished in the terminal.
+        try await js("$('draft').focus()")
+        try await type("/permissions")
+        try await until("typing / lists the commands", "!$('agentMenu').hidden && $('menuRows').innerText.includes('/permissions')")
+        try await press("\r")
+        try await until("its menu opens in the terminal", "active.raw && ConsolePane.isReady() && \(terminal).includes('Add a new rule')")
+        await picture("command-menu")
+        try await press("\r")
+        try await until("the conversation returns by itself", "!active.raw && $('output').innerText.includes('已添加规则')")
+        try await js("setMode(true)")
+        try await until("the terminal is back", "active.raw && ConsolePane.isReady()")
+        try await press("c", .control)
+        try await until("the agent ends", "!active.pane.agent && ConsolePane.isReady()")
+
+        // Closing the window keeps the connection. The Dock brings the window back.
+        try await type("sleep 3; echo later-$((40+3))\r")
+        try await until("a slow command is running", "active.pane.cmd === 'sleep'")
+        window.performClose(nil)
+        try check("the window closes", !window.isVisible)
+        try await Task.sleep(nanoseconds: 5_000_000_000)
+        try check("the app is still running without a window", NSApp.isRunning && !window.isVisible)
+        let away = try await js("return (await rpc(active.server, 'snapshot', {...identity(active.pane), lines: 50, tag: ''})).text") as? String
+        try check("the server still answers", away?.contains("later-43") == true, away)
+        // The event that a click in the Dock sends.
+        let click = NSAppleEventDescriptor(eventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEReopenApplication),
+                                           targetDescriptor: NSAppleEventDescriptor.currentProcess(),
+                                           returnID: AEReturnID(kAutoGenerateReturnID), transactionID: AETransactionID(kAnyTransactionID))
+        _ = try click.sendEvent(options: .noReply, timeout: 5)
+        try await until("the Dock brings the window back", "!document.hidden && current.online && ConsolePane.isReady() && \(terminal).includes('later-43')")
+        try check("with the keyboard", window.isVisible && window.isKeyWindow && window.firstResponder === web, window.firstResponder)
+        try await type("echo back-$((40+4))\r")
+        try await until("typing goes on", "\(terminal).includes('back-44')")
+
+        // A tab dragged out becomes a window of its own on the same connection, and goes back.
+        let firstDesk = desk!
+        try await press("d", .command)
+        try await until("a second tab", "tabs.length === 2 && active === tabs[1] && ConsolePane.isReady()")
+        spot = NSPoint(x: window.frame.midX, y: window.frame.minY - 5)
+        try await drag("document.querySelectorAll('.tab')[1]", to: NSPoint(x: 500, y: web.bounds.height + 40))
+        try await windows(2)
+        try await until("the tab left", "tabs.length === 1")
+        desk = desks.first { $0 !== firstDesk }!
+        try await until("it is ready in the new window", "current.online && tabs.length === 1 && active.raw && ConsolePane.isReady()")
+        try check("over the same connection", await holds("!$('login').open"))
+        try await js("ConsolePane.focus()")
+        try await type("echo moved-$((40+5))\r")
+        try await until("typing works there", "\(terminal).includes('moved-45')")
+        await picture("second-window")
+        // The new window stands further right, so this strip belongs to the first one.
+        spot = NSPoint(x: firstDesk.window.frame.minX + 15, y: firstDesk.window.frame.midY)
+        try check("both windows are visible", window.frame.minX > spot.x, window.frame)
+        try await drag("document.querySelector('.tab')", to: NSPoint(x: 500, y: 400))
+        desk = firstDesk
+        try await windows(1)
+        try await until("the tab came back", "tabs.length === 2 && active === tabs[1] && ConsolePane.isReady() && \(terminal).includes('moved-45')")
+
+        // Command+N opens an empty window. Closing it leaves the first one connected.
+        try await press("n", .command)
+        try await windows(2)
+        desk = desks.first { $0 !== firstDesk }!
+        try await until("it shows the same server", "current.online && tabs.length === 0")
+        window.performClose(nil)
+        desk = firstDesk
+        try await windows(1)
+        try check("the first window is still connected", await holds("current.online"))
+        window.makeKeyAndOrderFront(nil)
 
         // A question from the page becomes a sheet.
         // The script cannot report back while the question is open, so do not wait for it.

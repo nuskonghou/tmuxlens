@@ -1,7 +1,4 @@
 'use strict';
-function textButton(text,fn,cls=''){
-  const b=el('button',cls,text);b.type='button';b.onclick=fn;return b;
-}
 function dialogHead(box,title){
   const h=el('div','fileTitle');
   h.append(el('b','',title),el('span','spacer'),action('x',tr('关闭','Close'),()=>box.close()));return h;
@@ -62,21 +59,19 @@ function fileDialog(action,item){
 $('newFile').onclick=()=>fileDialog('file');
 $('newFolder').onclick=()=>fileDialog('folder');
 
-const Hosts=(()=>{
+// Saved connections and the start screen.
+(()=>{
   const box=$('connections');
   let editing=null;
   function list(){return Object.values(servers)}
   function install(name,command){
-    const s=newServer(name,command);
-    s.tone=list().length%2?'blue':'green';
-    servers[name]=s;
-    return s;
+    return servers[name]=newServer(name,command);
   }
   function draw(){
     $('hostCards').replaceChildren();$('hosts').replaceChildren();
     for(const s of list()){
       const card=el('button','hostCard');
-      const field=el('span','hostIcon');field.append(icon('server'));
+      const field=tint(el('span','hostIcon'),s);field.append(icon('server'));
       const arrow=el('span','arrow');arrow.append(icon('arrow'));
       card.append(field,el('b','',s.name),el('span','sub',s.command),arrow);
       card.title=s.command;card.dataset.host=s.name;
@@ -93,7 +88,7 @@ const Hosts=(()=>{
       ?(names.length<=40?tr('同时连接 ','Connect to ')+names:tr('同时连接两台服务器','Connect to both servers'))
       :tr('连接全部 '+list().length+' 台服务器','Connect to all '+list().length+' servers');
     $('both').replaceChildren(label,icon('arrow'));
-    $('hosts').classList.toggle('many',list().length>2);
+    for(const id of ['hostCards','hosts'])$(id).classList.toggle('many',list().length>2);
   }
   function edit(s=null){
     editing=s;$('alias').value=s?.name||'';$('alias').disabled=!!s;
@@ -170,35 +165,46 @@ const Hosts=(()=>{
   $('resetHost').onclick=()=>edit();
   $('hostTools').onclick=$('manageHosts').onclick=()=>manager();
   $('hostClose').onclick=()=>box.close();
-  $('hosts').onwheel=e=>{
-    const bar=$('hosts');
-    if(bar.scrollWidth>bar.clientWidth&&Math.abs(e.deltaY)>Math.abs(e.deltaX)){
-      bar.scrollLeft+=e.deltaY;e.preventDefault();
-    }
-  };
   $('both').onclick=()=>{
     const [first,...others]=list();if(!first)return;
     showServer(first);for(const s of others)connect(s);
   };
-  const ready=local('profiles').then(data=>{
-    for(const {Key,Value} of data)install(Key,Value);
-    current=list()[0]||current;draw();
+  async function load(){
+    const saved=await local('profiles');
+    for(const {Key,Value} of saved){
+      const s=servers[Key]||install(Key,Value);
+      if(!s.online&&!s.connecting)s.command=Value;
+    }
+    for(const s of list()){
+      const used=s.online||s.connecting||s.retry||tabs.some(t=>t.server===s);
+      if(!used&&!saved.some(v=>v.Key===s.name))delete servers[s.name];
+    }
+    if(!servers[current.name])current=list()[0]||newServer('','');
+    draw();if(!$('shell').hidden)renderServer();
+  }
+  load().then(()=>{
+    if(window.deskWindow?.open)AppWindow.adopt(window.deskWindow.open);
     if(!list().length)$('quickCommand').focus();
   }).catch(e=>notify(tr('连接列表读取失败。','Could not load connections. ')+errorMessage(e),7000));
+  // Another window added, changed or removed a saved server.
+  web.addEventListener('message',({data})=>{if(data.profilesChanged)load().catch(()=>{})});
   I18n.onChange(()=>{
     draw();
-    // The home screen may have retained disconnected tabs and unsent drafts.
-    // Rebuild their locally rendered views after reconnecting.
+    // Tabs may still be open: behind the home screen, or because another window
+    // switched the language. Build their views again.
+    const shown=active,visible=!$('shell').hidden;
+    if(visible)activate(null,current);
     for(const tab of tabs){tab.content=null;tab.tag=''}
+    if(visible)activate(shown,current);
     $('toast').hidden=true;
   });
-  return {ready,manager,draw};
 })();
 
 const TmuxUI=(()=>{
   const box=$('tmuxTools'),storage='panedesk.stars.v1';
   let stars=new Set(),saving=false;
-  try{stars=new Set(JSON.parse(localStorage.getItem(storage)||'[]'))}catch{}
+  function load(){try{stars=new Set(JSON.parse(localStorage.getItem(storage)||'[]'))}catch{}}
+  load();window.addEventListener('storage',e=>{if(e.key===storage){load();drawList()}});
   const key=(s,n)=>s.name+'|'+n;
   function pinned(s,name){return stars.has(key(s,name))}
   function star(s,name,yes){

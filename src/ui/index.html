@@ -19,7 +19,7 @@
     <div id="hostCards" class="hostCards scroll"></div>
     <button class="outline" id="both" hidden></button>
   </div>
-  <div class="credits"><span data-i="lock"></span>通过本机 OpenSSH 连接 <button id="about">组件许可</button></div>
+  <div class="credits"><span data-i="lock"></span>通过本机 OpenSSH 连接 <button id="author" title="在浏览器中打开 github.com/nuskonghou"><span data-i="person"></span>作者 · GitHub @nuskonghou</button><button id="about">组件许可</button></div>
 </section>
 <div id="shell" hidden>
   <aside id="sidebar">
@@ -39,12 +39,14 @@
       <div id="tabs" role="tablist" aria-label="已打开的终端"></div>
       <button class="icon" id="addTab" data-i="plus" title="新建 tmux 会话 · Ctrl+T"></button>
       <button id="tabMenu" title="查找已打开的标签 · Ctrl+Shift+P" hidden><span id="readyCount" hidden></span><span id="tabCount"></span><span data-i="caret"></span></button>
+      <button class="icon" id="newWindow" data-i="windows" title="新建窗口 · Ctrl+Shift+N"></button>
     </nav>
     <header>
       <div id="head"><b id="paneTitle">选择会话</b><span id="path"></span></div>
       <span id="taskState" hidden></span>
       <button id="findToggle" class="icon" data-i="search" hidden title="查找已加载的对话 · Ctrl+F"></button>
-      <div id="modes" hidden><button id="read" class="on">阅读</button><button id="raw">终端</button></div>
+      <div id="modes" hidden><button id="chat" class="on">对话</button><button id="raw">终端</button></div>
+      <button id="handoff" title="把这个项目交给另一台服务器上的 agent"><span data-i="relay"></span><span>交接</span></button>
       <button id="showFiles" title="显示或收起远程文件"><span data-i="folder"></span>文件</button>
     </header>
     <section id="tmuxSetup" class="scroll" aria-live="polite" hidden></section>
@@ -57,7 +59,7 @@
     </div>
     <section id="terminalPanel" hidden>
       <div id="terminalScroll"><div id="terminalHost"></div></div>
-      <div id="termFooter"><span class="termLight"></span><span id="termState">正在连接终端…</span><span class="spacer"></span>
+      <div id="termFooter"><span class="termLight"></span><span id="termState">正在连接终端…</span><button id="termRetry" hidden>重试</button><span class="spacer"></span>
         <button id="termFit" title="仅在本地调整字号，保留远端窗口尺寸" hidden>适应宽度</button>
         <button id="insertFile" hidden title="将已上传文件的路径粘贴进终端">插入路径</button>
         <button id="termAttach" title="上传文件"><span data-i="upload"></span>上传</button>
@@ -74,25 +76,31 @@
         <button id="findClose" data-i="x" class="icon" title="关闭查找 · Esc"></button>
       </div>
       <div id="transcript" class="scroll">
-        <div id="paper"><button id="earlier">加载更多历史</button><div id="output"></div></div>
+        <div id="paper">
+          <div class="historyTools"><button id="earlier" hidden></button><button id="matchChat" hidden></button><span id="pageInfo" role="status"></span></div>
+          <div id="pastThreads" class="scroll" hidden></div><div id="output"></div>
+        </div>
       </div>
       <div id="jumpWrap"><button id="latest" hidden><span data-i="down"></span>回到底部</button></div>
       <div id="bottom">
         <div id="agentMenu" hidden>
-          <div class="bar"><b id="menuLabel"></b><span class="spacer"></span><button id="menuCancel">Esc</button><button id="menuConfirm"></button></div>
+          <div class="bar"><b id="menuLabel"></b><span class="spacer"></span><button id="menuTerminal" hidden>在终端中操作</button><button id="menuCancel">Esc</button><button id="menuConfirm"></button></div>
           <div id="menuRows" class="scroll"></div>
         </div>
-        <div id="keys"><span id="kind"></span><span id="live"></span><span class="spacer"></span>
+        <div id="keys"><span id="kind"></span><span id="live"></span><span id="agentActivity" hidden></span><span class="spacer"></span>
           <button data-key="Escape">Esc</button><button data-key="Tab">Tab</button><button data-key="Up">↑</button><button data-key="Down">↓</button><button data-key="Left">←</button><button data-key="Right">→</button><button data-key="Enter" title="直接向窗格发送回车">↵</button><button data-key="C-c" title="向当前窗格发送 Ctrl+C">Ctrl+C</button>
         </div>
         <div id="composer">
           <textarea id="draft" rows="2" spellcheck="false" placeholder="输入消息，或拖入文件、粘贴截图…"></textarea>
-          <div class="toolbar"><button id="attach" class="icon" data-i="clip" title="上传文件并插入远程路径"></button><span id="destination"></span><span class="spacer"></span>
+          <div class="toolbar"><button id="attach" class="icon" data-i="clip" title="上传文件并插入远程路径"></button><button id="modelButton" hidden aria-expanded="false"><span></span><span data-i="caret"></span></button><span id="destination"></span><span class="spacer"></span>
           <button id="pasteOnly" title="仅将文字贴入远程输入框">仅粘贴</button>
           <button id="send" class="primary">发送 <span data-i="up"></span></button></div>
         </div>
+        <div id="modelPanel" hidden></div>
         <div class="hint" id="hint"></div>
       </div>
+      <div id="choiceOverlay" class="promptOverlay" hidden></div>
+      <div id="handoffOverlay" class="promptOverlay" hidden></div>
     </section>
   </main>
   <aside id="files" hidden>
@@ -124,6 +132,8 @@
   <div class="keyRow">向左 / 向右切换标签 <kbd>Ctrl + PgUp / PgDn</kbd></div>
   <div class="keyRow">跳到指定标签 <kbd data-mac="⌘ 1–9">Ctrl + Alt + 1–9</kbd></div>
   <div class="keyRow">查找标签 <kbd data-mac="⇧ ⌘ P">Ctrl + Shift + P</kbd></div>
+  <div class="keyRow">新建窗口 <kbd data-mac="⇧ ⌘ N">Ctrl + Shift + N</kbd></div>
+  <div class="keyRow">把标签移到另一个窗口 <kbd>拖出标签栏</kbd></div>
   <div class="keyRow">查找对话、作业或节点 <kbd data-mac="⌘ F">Ctrl + F</kbd></div>
   <div class="keyRow">复制选中文字 / 粘贴 <kbd data-mac="⌘ C / V">Ctrl + C / V</kbd></div>
   <div class="keyRow">无选区时中断当前命令 <kbd>Ctrl + C</kbd></div>
@@ -168,4 +178,4 @@
 <script src="locale.js"></script>
 <script src="marked.js"></script><script src="purify.js"></script><script src="highlight.js"></script>
 <script src="katex.js"></script><script src="xterm.js"></script><script src="unicode.js"></script>
-<script src="reading.js"></script><script src="terminal.js"></script><script src="app.js"></script><script src="navigation.js"></script><script src="tasks.js"></script><script src="preview.js"></script><script src="cluster.js"></script><script src="workspace.js"></script><script src="connect.js"></script></body></html>
+<script src="reading.js"></script><script src="history.js"></script><script src="terminal.js"></script><script src="app.js"></script><script src="choices.js"></script><script src="navigation.js"></script><script src="tasks.js"></script><script src="preview.js"></script><script src="cluster.js"></script><script src="windows.js"></script><script src="handoff.js"></script><script src="connect.js"></script><script src="workspace.js"></script></body></html>

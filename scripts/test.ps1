@@ -1,3 +1,5 @@
+# The app runs on .NET Framework, which PowerShell 7 cannot load.
+#Requires -PSEdition Desktop
 param([switch]$CheckPython)
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
@@ -21,7 +23,7 @@ foreach ($file in 'docs/site.js','docs/animation.js') {
     & node --check $file
     if ($LASTEXITCODE) { throw "Invalid JavaScript in $file" }
 }
-& node --test tests/reader.test.js tests/locale.test.js tests/connect.test.js tests/docs.test.js
+& node --test tests/reader.test.js tests/locale.test.js tests/connect.test.js tests/docs.test.js tests/terminal.test.js tests/windows.test.js tests/handoff.test.js
 if ($LASTEXITCODE) { throw 'Interface tests failed.' }
 if ($CheckPython) {
     & python -c "import pathlib; compile(pathlib.Path('src/remote/bridge.py').read_bytes(), 'bridge.py', 'exec')"
@@ -30,10 +32,34 @@ if ($CheckPython) {
     if ($LASTEXITCODE) { throw 'Remote setup tests failed.' }
     & python -B tests/test_compat.py
     if ($LASTEXITCODE) { throw 'Server compatibility tests failed.' }
+    & python -B tests/test_terminal.py
+    if ($LASTEXITCODE) { throw 'Terminal tests failed.' }
+    & python -B tests/test_windows.py
+    if ($LASTEXITCODE) { throw 'Window tests failed.' }
+    & python -B tests/test_handoff.py
+    if ($LASTEXITCODE) { throw 'Handoff tests failed.' }
 }
 
 # Verify the shipped resources against the checkout without starting a UI or SSH session.
 $assembly = [Reflection.Assembly]::Load([IO.File]::ReadAllBytes($binary))
+# A watch can succeed while every screen is silently discarded by the SSH reader.
+$filter = $assembly.GetType('Connection').GetMethod('IsBridgePacket', [Reflection.BindingFlags]'NonPublic,Static')
+foreach ($case in @(
+    @('{"id":3,"stream":1,"lines":["ok"]}', $true, $false, 3),
+    @('{"w":80,"lines":["ok"],"id":3,"stream":1}', $true, $false, 3),
+    # Request 90000000 of window 5 no longer fits into 32 bits.
+    @('{"id":5760000005,"ok":true}', $true, $false, 5),
+    @('{"panes":[],"ready":true}', $true, $true, 0),
+    @('{"ready":false}', $true, $false, 0),
+    @('{"notice":"banner"}', $false, $false, 0),
+    @('{invalid}', $false, $false, 0),
+    @('Welcome', $false, $false, 0)
+)) {
+    $parameters = [object[]]@($case[0], $false, 0)
+    if ($filter.Invoke($null, $parameters) -ne $case[1] -or $parameters[1] -ne $case[2] -or $parameters[2] -ne $case[3]) {
+        throw "Unexpected SSH packet handling for $($case[0])"
+    }
+}
 foreach ($file in @(
     'vendor\webview2\LICENSE.txt', 'vendor\webview2\NOTICE.txt',
     'vendor\webview2\lib\net462\Microsoft.Web.WebView2.Core.dll',

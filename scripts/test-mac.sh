@@ -11,6 +11,9 @@ node --test tests/*.test.js
 python3 -c "import pathlib; compile(pathlib.Path('src/remote/bridge.py').read_bytes(), 'bridge.py', 'exec')"
 python3 -B tests/test_setup.py
 python3 -B tests/test_compat.py
+python3 -B tests/test_terminal.py
+python3 -B tests/test_windows.py
+python3 -B tests/test_handoff.py
 
 # Verify the shipped resources against the checkout.
 count=0
